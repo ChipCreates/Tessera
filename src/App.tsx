@@ -730,7 +730,7 @@ export default function TesseraApp() {
               </div>
               <button
                 onClick={() => setShowPlayground(true)}
-                className="btn-tactile rounded-xl px-3 py-2 text-[11px] font-bold text-sky-300"
+                className="btn-tactile rounded-xl px-3 py-2 text-[11px] font-bold text-sky-300 lg:hidden"
               >
                 Geo Sandbox (3D)
               </button>
