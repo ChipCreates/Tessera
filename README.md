@@ -30,6 +30,15 @@ decision log, and discussion records all live in `docs/`.
 The original single-file implementation is preserved byte-for-byte at
 `legacy/tessera-original.html`.
 
+**Geo** — the playground inside Tessera — is the GEOMETRIC sandbox/Blast/
+Tower codebase (Three.js + Rapier, designed 2026-12-22) integrated into
+this app on 2026-12-27: `src/geo/` (playground, Blast, Tower, falling
+levels, systems, core), textures/HDRI in `public/` (CC0, credits kept),
+lazy-loaded behind the menu's "Geo Sandbox (3D)" so Tessera's first paint
+stays light. Tessera is the first-class game; Geo is its sandbox.
+ChipCreates/geometric is retired/archived; its full history was imported
+(git subtree) before integration, so nothing was lost.
+
 ## Stack
 
 Proper Rust wrapper + React + Three.js + SQLite3 (Chip, 2026-12-27),

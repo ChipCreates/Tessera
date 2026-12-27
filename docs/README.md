@@ -40,10 +40,11 @@ rewritten.
 ### Decision log
 
 - [`DECISIONS.md`](DECISIONS.md) — every significant decision with date,
-  status (locked / superseded / open), and source. Open items include the
-  playground naming question (GEOMETRIC name kept inside Tessera vs.
-  retired — parked by Chip 2026-12-27), Chip's verdict on the smoothed
-  Level 6 transition, and port-vs-rebuild for the existing playground code.
+  status (locked / superseded / open), and source. Naming locked
+  2026-12-27 (Tessera first-class, Geo the subordinate sandbox);
+  GEOMETRIC integrated as Geo (`src/geo/`) and that repo
+  retired/archived the same day. Open: Chip's verdict on the smoothed
+  Level 6 transition, tuning, ship-as-chapter.
 
 ### Discussion records (`discussions/`)
 

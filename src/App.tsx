@@ -10,8 +10,9 @@ import {
 import { SFX, type SfxName } from "./game/sound";
 import { storageGet, storageSet } from "./game/storage";
 
-// Three.js playground foundation — lazy so it never weighs down first paint.
-const Playground = lazy(() => import("./playground/Playground"));
+// Geo sandbox (integrated GEOMETRIC playground/Blast/Tower) — lazy
+// chunk so Tessera first paint stays light.
+const Playground = lazy(() => import("./geo/GeoSandbox"));
 
 type Phase = "menu" | "playing" | "paused" | "gameover";
 type GhostMode = "outline" | "solid" | "off";
@@ -772,7 +773,7 @@ export default function TesseraApp() {
         </div>
       </footer>
 
-      {/* Geo sandbox — Three.js, lazy-loaded, subordinate to the game */}
+      {/* Geo sandbox — part of Tessera, lazy-loaded behind the menu */}
       {showPlayground && (
         <Suspense fallback={<div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/90 text-slate-300 text-sm">Loading Geo…</div>}>
           <Playground onClose={() => setShowPlayground(false)} />

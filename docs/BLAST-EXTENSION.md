@@ -93,8 +93,14 @@ on Tessera's stack.
    `docs/` the same pass. Blast gameplay itself not yet implemented.
 2. **Bring the playground in** behind Tessera's menu, reusing the
    GEOMETRIC Three.js + Rapier work: sandbox first, then Blast/Tower
-   levels with the locked rules above. (Open: port/merge vs. rebuild;
-   naming — see `DECISIONS.md`.)
+   levels with the locked rules above. **Done 2026-12-27**: code and
+   documents imported with full history (ChipCreates/geometric@abe591a,
+   that repo retired/archived) and integrated as Geo — `src/geo/`
+   playground/Blast/Tower/falling levels mounted in React with clean
+   disposal, Rapier added, textures/HDRI in `public/` and precached,
+   lazy chunk behind "Geo Sandbox (3D)". Naming locked: Tessera
+   first-class, Geo the subordinate sandbox — but a real part of the
+   app, not reference code (Chip, 2026-12-27).
 3. **Level flow**: falling on-ramp into 3D Blast/Tower alternation, with
    the smoothed transition Chip was set to verdict.
 4. **Ship as a Grey Harbor chapter** when Chip says so.

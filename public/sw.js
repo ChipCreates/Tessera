@@ -2,7 +2,7 @@
    Cache-first for same-origin GETs; app shell, JS/CSS bundles, the sql.js
    WASM, and icons are cached on first load and served offline after.
    Bump CACHE_VERSION when the shell contract changes. */
-const CACHE_VERSION = 'tessera-v1';
+const CACHE_VERSION = 'tessera-v2';
 const CORE = [
   './',
   './index.html',
@@ -11,6 +11,24 @@ const CORE = [
   './pwa-192x192.png',
   './pwa-512x512.png',
   './favicon.ico',
+  // Geo sandbox assets (textures + HDRI, CC0 — see textures/CREDITS.md)
+  './env/harbor_sky_1k.hdr',
+  './textures/wood_diff.jpg',
+  './textures/wood_nor.jpg',
+  './textures/wood_bump.jpg',
+  './textures/wood_rough.jpg',
+  './textures/stone_diff.jpg',
+  './textures/stone_nor.jpg',
+  './textures/stone_bump.jpg',
+  './textures/stone_rough.jpg',
+  './textures/steel_diff.jpg',
+  './textures/steel_nor.jpg',
+  './textures/steel_bump.jpg',
+  './textures/steel_rough.jpg',
+  './textures/rubber_diff.jpg',
+  './textures/rubber_nor.jpg',
+  './textures/rubber_bump.jpg',
+  './textures/rubber_rough.jpg',
 ];
 
 self.addEventListener('install', (event) => {
