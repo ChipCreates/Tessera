@@ -547,7 +547,7 @@ export default function TesseraApp() {
   const unlockedCount = Object.keys(unlocked).length;
 
   return (
-    <div className="relative flex flex-col items-center justify-between w-full h-full max-w-md mx-auto px-2 py-2 sm:py-3">
+    <div className="relative flex flex-col items-center justify-between w-full h-full max-w-md lg:max-w-6xl mx-auto px-2 py-2 sm:py-3 lg:px-6 lg:py-4">
       {/* Achievement Toast */}
       {toast && (
         <div
@@ -565,7 +565,7 @@ export default function TesseraApp() {
       {/* Header Bar */}
       <header className="w-full flex items-center justify-between gap-2 mb-1.5">
         <div className="flex items-center gap-2">
-          <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-sky-400 to-indigo-600 flex items-center justify-center shadow-lg shadow-sky-900/40">
+          <div className="w-7 h-7 lg:w-10 lg:h-10 rounded-lg bg-gradient-to-br from-sky-400 to-indigo-600 flex items-center justify-center shadow-lg shadow-sky-900/40">
             <svg viewBox="0 0 24 24" className="w-4 h-4 fill-white">
               <rect x="3" y="3" width="7" height="7" rx="1.2" />
               <rect x="14" y="3" width="7" height="7" rx="1.2" opacity="0.7" />
@@ -574,8 +574,8 @@ export default function TesseraApp() {
             </svg>
           </div>
           <div>
-            <div className="text-sm font-extrabold tracking-tight text-white leading-none">TESSERA</div>
-            <div className="text-[10px] tracking-widest uppercase text-slate-400 leading-tight">Grey Harbor</div>
+            <div className="text-sm lg:text-xl font-extrabold tracking-tight text-white leading-none">TESSERA</div>
+            <div className="text-[10px] lg:text-xs tracking-widest uppercase text-slate-400 leading-tight">Grey Harbor</div>
           </div>
         </div>
 
@@ -613,8 +613,27 @@ export default function TesseraApp() {
         </div>
       </header>
 
-      {/* Top Preview & HUD Panel */}
-      <section className="w-full glass-panel rounded-xl px-2.5 py-2 mb-1.5 flex items-center justify-between gap-2">
+      {/* Game area: phone column; three columns on desktop */}
+      <div className="w-full flex-1 min-h-0 flex flex-col lg:grid lg:grid-cols-[250px_minmax(0,1fr)_250px] lg:gap-5 lg:items-stretch">
+      {/* Left panel (desktop) */}
+      <aside className="hidden lg:flex flex-col gap-3 min-h-0">
+        <button onClick={holdPiece} title="Hold Piece (C / Shift)" className="glass-panel rounded-xl px-4 py-3 flex flex-col items-center gap-2 active:scale-95 transition">
+          <span className="text-[10px] uppercase tracking-widest text-slate-400">Hold</span>
+          <div className="flex items-center justify-center h-16"><MiniPiece def={holdDef} cellSize={16} /></div>
+          <span className="text-[10px] text-slate-500">C / Shift</span>
+        </button>
+        <div className="glass-panel rounded-xl px-4 py-3 space-y-2.5">
+          <div className="flex justify-between items-baseline"><span className="text-[10px] uppercase tracking-widest text-slate-400">Score</span><span className="text-2xl font-black text-white tabular-nums">{score.toLocaleString()}</span></div>
+          <div className="flex justify-between"><span className="text-[10px] uppercase tracking-widest text-slate-400">Best</span><span className="text-sm font-bold text-amber-300 tabular-nums">{(highScores[modeKey] || 0).toLocaleString()}</span></div>
+          <div className="flex justify-between"><span className="text-[10px] uppercase tracking-widest text-slate-400">Level</span><span className="text-sm font-bold text-sky-300 tabular-nums">{level}</span></div>
+          <div className="flex justify-between"><span className="text-[10px] uppercase tracking-widest text-slate-400">Lines</span><span className="text-sm font-bold text-emerald-300 tabular-nums">{lines}</span></div>
+          <div className="flex justify-between"><span className="text-[10px] uppercase tracking-widest text-slate-400">Mode</span><span className="text-sm font-bold text-white">{MODES[modeKey].label}</span></div>
+        </div>
+        <button onClick={() => setShowPlayground(true)} className="btn-tactile rounded-xl px-3 py-2.5 text-xs font-bold text-sky-300">Geo Sandbox (3D)</button>
+      </aside>
+
+      {/* Top Preview & HUD Panel (mobile) */}
+      <section className="w-full glass-panel rounded-xl px-2.5 py-2 mb-1.5 flex lg:hidden items-center justify-between gap-2">
         {/* Hold Slot */}
         <button
           onClick={holdPiece}
@@ -686,8 +705,8 @@ export default function TesseraApp() {
           {phase === "menu" && (
             <div className="absolute inset-0 bg-slate-950/88 backdrop-blur-sm flex flex-col items-center justify-center p-4 text-center z-20">
               <div className="text-[10px] uppercase tracking-[0.25em] text-sky-400 mb-1 font-semibold">Grey Harbor</div>
-              <h1 className="text-3xl font-black tracking-tight text-white mb-1">TESSERA</h1>
-              <p className="text-[11px] text-slate-400 mb-4 max-w-[200px]">
+              <h1 className="text-3xl lg:text-5xl font-black tracking-tight text-white mb-1">TESSERA</h1>
+              <p className="text-[11px] lg:text-sm text-slate-400 mb-4 max-w-[200px] lg:max-w-[300px]">
                 Offline-first falling-block puzzle. Classic tetrominoes &amp; 12 pentominoes.
               </p>
 
@@ -721,7 +740,7 @@ export default function TesseraApp() {
           {/* Paused Overlay */}
           {phase === "paused" && (
             <div className="absolute inset-0 bg-slate-950/80 backdrop-blur-sm flex flex-col items-center justify-center p-4 text-center z-20">
-              <h2 className="text-xl font-black text-white mb-3">PAUSED</h2>
+              <h2 className="text-xl lg:text-3xl font-black text-white mb-3">PAUSED</h2>
               <div className="flex flex-col gap-2 w-40">
                 <button onClick={() => setPhase("playing")} className="btn-tactile rounded-xl py-2 text-xs font-bold text-sky-300">Resume</button>
                 <button onClick={() => startGame(modeKey)} className="btn-tactile rounded-xl py-2 text-xs font-bold text-white">Restart</button>
@@ -733,9 +752,9 @@ export default function TesseraApp() {
           {/* Game Over Overlay */}
           {phase === "gameover" && (
             <div className="absolute inset-0 bg-slate-950/88 backdrop-blur-sm flex flex-col items-center justify-center p-4 text-center z-20">
-              <h2 className="text-xl font-black text-rose-400 mb-1">GAME OVER</h2>
+              <h2 className="text-xl lg:text-3xl font-black text-rose-400 mb-1">GAME OVER</h2>
               <div className="text-[11px] uppercase tracking-wider text-slate-400 mb-3">{MODES[modeKey].label} Mode</div>
-              <div className="w-full max-w-[180px] glass-panel rounded-xl p-3 mb-4 space-y-1.5 text-xs">
+              <div className="w-full max-w-[180px] lg:max-w-[240px] glass-panel rounded-xl p-3 mb-4 space-y-1.5 text-xs lg:text-sm">
                 <div className="flex justify-between"><span className="text-slate-400">Score</span><span className="font-bold text-white">{score.toLocaleString()}</span></div>
                 <div className="flex justify-between"><span className="text-slate-400">Best</span><span className="font-bold text-amber-300">{(highScores[modeKey] || 0).toLocaleString()}</span></div>
                 <div className="flex justify-between"><span className="text-slate-400">Lines</span><span className="font-bold text-emerald-300">{lines}</span></div>
@@ -750,10 +769,39 @@ export default function TesseraApp() {
         </div>
       </main>
 
+      {/* Right panel (desktop) */}
+      <aside className="hidden lg:flex flex-col gap-3 min-h-0">
+        <div className="glass-panel rounded-xl px-4 py-3 flex flex-col items-center gap-2">
+          <span className="text-[10px] uppercase tracking-widest text-slate-400">Next</span>
+          {[0, 1, 2].map((i) => (
+            <div key={i} className={`flex items-center justify-center h-14 ${i === 0 ? "" : "opacity-55"}`}>
+              <MiniPiece def={nextQueue[i]} cellSize={i === 0 ? 15 : 12} />
+            </div>
+          ))}
+        </div>
+        <div className="glass-panel rounded-xl px-4 py-3 space-y-1.5">
+          <div className="text-[10px] uppercase tracking-widest text-slate-400 mb-1">Best Scores</div>
+          {Object.values(MODES).map((m) => (
+            <div key={m.key} className="flex justify-between text-xs"><span className={m.key === modeKey ? "text-white font-bold" : "text-slate-400"}>{m.label}</span><span className="font-bold text-amber-300 tabular-nums">{(highScores[m.key] || 0).toLocaleString()}</span></div>
+          ))}
+          <button onClick={() => setShowAchievements(true)} className="w-full text-left text-xs text-amber-300 pt-1 hover:text-amber-200">★ Achievements {unlockedCount}/{ACHIEVEMENTS_DEF.length}</button>
+        </div>
+        <div className="glass-panel rounded-xl px-4 py-3 space-y-1 text-[11px] text-slate-400">
+          <div className="text-[10px] uppercase tracking-widest text-slate-400 mb-1">Controls</div>
+          <div className="flex justify-between"><span>Move</span><span className="text-slate-200">← → / A D</span></div>
+          <div className="flex justify-between"><span>Soft drop</span><span className="text-slate-200">↓ / S</span></div>
+          <div className="flex justify-between"><span>Rotate</span><span className="text-slate-200">↑ / W / X · Z</span></div>
+          <div className="flex justify-between"><span>Hard drop</span><span className="text-slate-200">Space</span></div>
+          <div className="flex justify-between"><span>Hold</span><span className="text-slate-200">C / Shift</span></div>
+          <div className="flex justify-between"><span>Pause</span><span className="text-slate-200">P</span></div>
+        </div>
+      </aside>
+      </div>
+
       {/* Compact On-Screen Controls */}
-      <footer className="w-full mt-1.5">
+      <footer className="w-full mt-1.5 lg:mt-3">
         {showTouchPad ? (
-          <div className="flex items-center justify-between gap-1.5">
+          <div className="flex lg:hidden items-center justify-between gap-1.5">
             <div className="flex gap-1.5">
               <button onClick={() => movePiece(-1, 0)} className="btn-tactile w-12 h-10 rounded-xl text-base font-bold text-slate-200">←</button>
               <button onClick={() => movePiece(0, 1, true)} className="btn-tactile w-12 h-10 rounded-xl text-base font-bold text-slate-200">↓</button>
@@ -766,8 +814,8 @@ export default function TesseraApp() {
           </div>
         ) : null}
         <div className="flex items-center justify-between mt-1 px-1 text-[9px] text-slate-500">
-          <span>Arrows/WASD/Space/Z/X/C • Swipe &amp; Tap</span>
-          <button onClick={() => setShowTouchPad((v) => !v)} className="underline hover:text-slate-300">
+          <span className="lg:hidden">Arrows/WASD/Space/Z/X/C • Swipe &amp; Tap</span><span className="hidden lg:inline text-[11px]">Arrows / WASD move · Space hard drop · Z/X rotate · C hold · P pause</span>
+          <button onClick={() => setShowTouchPad((v) => !v)} className="underline hover:text-slate-300 lg:hidden">
             {showTouchPad ? "Hide Keys" : "Show Keys"}
           </button>
         </div>
@@ -783,7 +831,7 @@ export default function TesseraApp() {
       {/* Achievements Modal */}
       {showAchievements && (
         <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-40 flex items-center justify-center p-4">
-          <div className="glass-panel rounded-2xl w-full max-w-sm max-h-[80vh] flex flex-col overflow-hidden">
+          <div className="glass-panel rounded-2xl w-full max-w-sm lg:max-w-2xl max-h-[80vh] flex flex-col overflow-hidden">
             <div className="px-4 py-3 border-b border-slate-700/50 flex items-center justify-between">
               <div>
                 <h3 className="text-sm font-extrabold text-white">Achievements</h3>
@@ -791,7 +839,7 @@ export default function TesseraApp() {
               </div>
               <button onClick={() => setShowAchievements(false)} className="btn-tactile w-7 h-7 rounded-lg text-xs text-slate-200">✕</button>
             </div>
-            <div className="p-3 overflow-y-auto space-y-2">
+            <div className="p-3 overflow-y-auto space-y-2 lg:space-y-0 lg:grid lg:grid-cols-2 lg:gap-2">
               {ACHIEVEMENTS_DEF.map((ach) => {
                 const isDone = !!unlocked[ach.id];
                 return (

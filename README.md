@@ -23,6 +23,7 @@ decision log, and discussion records all live in `docs/`.
   swipe-tap-flick touch, on-screen controls
 - Settings (ghost / mute / touch pad) persisted; auto-pause when the
   tab/app loses visibility
+- **Responsive layout** — phone column with touch pad on mobile; at desktop widths (≥1024px) a three-column layout (hold/score panel, height-sized board, next queue + best scores + keyboard legend), no touch pad.
 - **Geo Sandbox** on the menu (the playground inside Tessera — subordinate to the game): lazy-loaded Three.js scene (8×8
   volume, tiles settling with gravity) — the foundation the locked Blast
   design builds on. Blast gameplay itself is not in yet.
