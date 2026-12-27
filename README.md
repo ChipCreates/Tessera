@@ -26,7 +26,7 @@ decision log, and discussion records all live in `docs/`.
 - **Responsive layout** — phone column with touch pad on mobile; at desktop widths (≥1024px) a three-column layout (hold/score panel, height-sized board, next queue + best scores + keyboard legend), no touch pad.
 - **Geo Sandbox** on the menu (the playground inside Tessera — subordinate to the game): lazy-loaded Three.js scene (8×8
   volume, tiles settling with gravity) — the foundation the locked Blast
-  design builds on. Blast gameplay itself is not in yet.
+  design builds on. Playground, Blast, Tower, and the falling-levels on-ramp are integrated and playable in the sandbox.
 
 The original single-file implementation is preserved byte-for-byte at
 `legacy/tessera-original.html`.
