@@ -1,78 +1,90 @@
-# Tessera Blast — extension design
+# Tessera — Blast playground extension
 
 Direction (Chip, 2026-12-27): Tessera is the new base for the block-blast
-game. Blast is an **extension of Tessera**, not a separate game.
+game, and the block-blast game is an **extension of Tessera**.
 
-## Shape of the extension
+The design is not new. The whole block-blast playground was designed with
+Chip on 2026-12-22 (as GEOMETRIC); those locked decisions carry over
+unchanged and are preserved in this repo under `docs/design/`:
 
-One game, two families on the menu:
+- `docs/design/BLAST-DESIGN.md` — Blast rules, levels, onboarding ramp
+- `docs/design/TOWER-DESIGN.md` — Tower rules
+- `docs/design/GEOMETRIC-Product-Vision-Definition-Architecture.md` — the
+  full playground vision: "Build. Balance. Break. Play."
 
-- **Falling** — the existing game: Standard (tetrominoes), Expert
-  (12 pentominoes), Master (mixed 4 + 5 tile).
-- **Blast** — placement play on a square board, in the same three tiers,
-  drawing from the same piece pools.
+What changes is the base. Tessera — the falling-block game with Standard /
+Expert / Master tiers — becomes the front door and foundation the
+playground extends from, instead of the falling levels bolted onto the
+3D playground afterwards.
 
-Blast rules, first cut:
+## Locked design (2026-12-22, carried over)
 
-- 8×8 board (test 9×9 / 10×10 for Expert and Master, where 5-tile pieces
-  need room to breathe).
-- A tray of 3 pieces; place all three, then a new tray is dealt.
-- Drag to place, with tap-to-select / tap-to-place as the accessible path.
-  Placement ghost shows valid vs. invalid before committing.
-- Full rows **and** columns clear simultaneously. Consecutive clearing
-  placements build a combo streak.
-- Scoring mirrors the falling game: points per tile placed, line bonuses on
-  the same 100 / 300 / 500 / 800 / 1200 ladder, combo multiplier on top.
-- Game over when no tray piece fits anywhere on the board.
-- Fair dealing is the whole point of a Grey Harbor version: pieces come
-  from the same shuffled bag as the falling game. No rigged trays, no
-  "revive" offers, no ads. Whether to guarantee at least one placeable
-  piece per tray is an open call (see below).
+**Playground** — unrestricted 3D physics sandbox: place, move, rotate,
+stack, throw, and destroy geometric objects in different materials, no
+mandatory objectives. The foundation every challenge mode builds on.
 
-## What is shared, what is new
+**Blast** — "Build the plane, blast the plane."
 
-Shared with the falling game, unchanged in spirit:
+- Layered 3D volume: **8×8 footprint, 6 layers** (384 cells). Not flat
+  Block Blast, not falling Tetris.
+- Pieces **settle with gravity**, dropped in and resting on what is below
+  (Rapier physics).
+- **Only full planes clear**: a complete 8×8 plane (64 cells) blasts out
+  and everything above drops. Plane-progress HUD is essential; piece
+  weights lean big.
+- **Tray of 3** classic polyominoes (1–5 cells), weighted toward larger
+  classics. Fair piece generation is the anti-Block-Blast promise.
+- **Full 3D rotation**: spin flat, tip onto a side, stand upright.
 
-- Piece definitions, colors, and beveled-tile look
-- Bag randomizer
-- Synthesized SFX (move / rotate / lock / clear / game over), plus a
-  placement thock and a combo riser
-- Achievements (extended with Blast-specific ones) and per-mode high
-  scores — Blast tiers get their own score slots
-- Settings: ghost style, mute, touch controls, persisted
+**Tower** — a level type inside Blast, not a separate mode. Build upward;
+**height is the score**, shown as a glowing marker line and meters.
+Materials and mass matter (steel low for ballast, wood high).
 
-New for Blast:
+**Levels** — infinite, alternating Blast and Tower, difficulty escalating:
+Blast clears N planes, Tower reaches a target height, repeat harder.
 
-- Square-board state and placement / fit-check logic (pure functions,
-  unit-tested: fit, simultaneous row+column clears, combo accounting,
-  game-over detection)
-- Tray UI and drag placement with ghost preview
-- Combo streak tracking
+**Later challenge modes** on the same foundation: Balance, Demolition,
+Bridge. **Workshop** (custom structures/challenges) after that.
+
+**Quality bar** — real material textures, real-world lighting and physics;
+faked on phone/low-spec so quality modes are indistinguishable to the
+player. Solid colors first for readability; real materials return later.
+
+## Where Tessera fits
+
+The onboarding problem was already identified on 2026-12-22: the 3D tower
+is challenging as an opener, so the game eases in through falling-block
+levels modeled on Chip's Tetris, then shifts to 3D Blast/Tower. Tessera is
+that falling game, finished and named — Standard, Expert (pentominoes),
+and Master tiers, with hold, ghost, achievements, and high scores already
+in. As the base, it provides:
+
+- The entry experience and menu the playground modes hang off
+- Piece definitions, colors, beveled-tile look, bag randomizer
+- Synthesized SFX, achievements, per-mode high scores, settings
+- The Grey Harbor packaging: offline-first, no ads/accounts/tracking
+
+The extension grows outward from there: Tessera falling play first, then
+the playground and Blast/Tower levels beyond it.
+
+## Existing implementation to draw on
+
+The GEOMETRIC project (`/mnt/Deep_Forge/Projects/geometric`, private repo
+ChipCreates/geometric) already contains a working Three.js + Rapier
+playground, Blast v1, Tower, and falling levels 1–5, playtested with Chip
+on 2026-12-22. The extension should reuse that work where it fits rather
+than rebuilding the playground from scratch. Open implementation question:
+port/merge that code into this repo, or keep it as reference and rebuild
+on Tessera's stack.
 
 ## Build order
 
-1. **Package Tessera properly.** Extract the single file into a
-   self-contained build (React + Vite + TypeScript, matching KingCraft):
-   pure game engine with tests, React UI, service worker + PWA manifest,
-   zero external calls so "offline-first" becomes true. Fix the known
-   gaps listed in the README along the way.
-2. **Blast engine.** Board, tray dealing, placement, clears, combos,
-   game-over — engine and tests first, no UI.
-3. **Blast UI.** Tray, drag + tap placement, ghost preview, clear
-   animation reusing the falling game's flash, HUD, menu family split.
-4. **Ship as a Grey Harbor chapter** when Chip says so: GitHub Pages,
-   harbor chapter, announcement post with a new hero image.
-
-## Open calls for Chip
-
-- **Rotation in Blast?** Classic block-blast forbids it; Tessera's identity
-  is rotation, and pentominoes arguably need it. Recommendation: allow
-  rotating a tray piece before placement — it makes Tessera Blast its own
-  game instead of a clone, and Expert/Master stay playable.
-- **Board size by tier:** 8×8 across the board, or larger for
-  Expert/Master?
-- **Fair-tray guarantee:** pure bag honesty (a tray can be unplaceable and
-  end the run), or guarantee at least one fitting piece per tray?
-- **GEOMETRIC:** its 3D layered Blast mode already exists. Does Tessera
-  Blast replace the block-blast ambition there, leaving GEOMETRIC to the
-  physics/Tower side — or do both live?
+1. **Package Tessera properly.** Self-contained build (no CDN Tailwind /
+   React / Babel, no in-browser JSX), service worker + PWA manifest, zero
+   external calls so "offline-first" is true. Fix the README's known gaps.
+2. **Bring the playground in** behind Tessera's menu, reusing the
+   GEOMETRIC Three.js + Rapier work: sandbox first, then Blast/Tower
+   levels with the locked rules above.
+3. **Level flow**: falling on-ramp into 3D Blast/Tower alternation, with
+   the smoothed transition Chip was set to verdict.
+4. **Ship as a Grey Harbor chapter** when Chip says so.
