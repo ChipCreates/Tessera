@@ -1,0 +1,117 @@
+@import "tailwindcss";
+
+    :root {
+      --bg-deep: #0b0f17;
+      --bg-panel: #131926;
+      --bg-board: #0f141f;
+      --border-subtle: rgba(148, 163, 184, 0.14);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    html, body, #root {
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      background: radial-gradient(circle at 50% 0%, #1a2335 0%, #0b0f17 65%);
+      color: #e2e8f0;
+      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      overflow: hidden;
+    }
+
+    /* 3D bevelled block aesthetic */
+    .block-cell {
+      border-radius: 3px;
+      position: relative;
+      transition: transform 80ms ease, filter 120ms ease;
+    }
+
+    .block-filled {
+      box-shadow:
+        inset 0 2px 1px rgba(255, 255, 255, 0.42),
+        inset 2px 0 1px rgba(255, 255, 255, 0.22),
+        inset 0 -2px 2px rgba(0, 0, 0, 0.45),
+        inset -2px 0 2px rgba(0, 0, 0, 0.32),
+        0 1px 2px rgba(0, 0, 0, 0.45);
+    }
+
+    .block-filled::after {
+      content: "";
+      position: absolute;
+      inset: 22%;
+      border-radius: 1px;
+      background: linear-gradient(135deg, rgba(255,255,255,0.28) 0%, rgba(255,255,255,0.02) 100%);
+      pointer-events: none;
+    }
+
+    .block-ghost-outline {
+      background: rgba(255, 255, 255, 0.04);
+      border: 1.5px dashed rgba(226, 232, 240, 0.45);
+      box-shadow: inset 0 0 6px rgba(255, 255, 255, 0.08);
+    }
+
+    .block-ghost-solid {
+      opacity: 0.28;
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2);
+    }
+
+    @keyframes lineClearFlash {
+      0% { filter: brightness(2.6); transform: scaleY(1); opacity: 1; }
+      45% { filter: brightness(3.2); transform: scaleY(1.08); opacity: 0.95; }
+      100% { filter: brightness(1); transform: scaleY(0.1); opacity: 0; }
+    }
+
+    .clearing-row {
+      animation: lineClearFlash 260ms ease-out forwards;
+      z-index: 10;
+    }
+
+    @keyframes boardPop {
+      0% { transform: scale(1); }
+      50% { transform: scale(1.012); }
+      100% { transform: scale(1); }
+    }
+
+    .board-pop {
+      animation: boardPop 140ms ease-out;
+    }
+
+    @keyframes toastSlide {
+      0% { transform: translate(-50%, -18px); opacity: 0; }
+      15% { transform: translate(-50%, 0); opacity: 1; }
+      85% { transform: translate(-50%, 0); opacity: 1; }
+      100% { transform: translate(-50%, -14px); opacity: 0; }
+    }
+
+    .toast-anim {
+      animation: toastSlide 3.1s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    .board-grid-bg {
+      background-image:
+        linear-gradient(to right, rgba(148, 163, 184, 0.055) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(148, 163, 184, 0.055) 1px, transparent 1px);
+      background-size: 10% 5%;
+    }
+
+    .glass-panel {
+      background: linear-gradient(180deg, rgba(22, 30, 46, 0.92) 0%, rgba(14, 19, 30, 0.94) 100%);
+      border: 1px solid var(--border-subtle);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255,255,255,0.06);
+    }
+
+    .btn-tactile {
+      background: linear-gradient(180deg, rgba(39, 51, 74, 0.95) 0%, rgba(24, 32, 48, 0.98) 100%);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      box-shadow: 0 3px 0 rgba(8, 11, 18, 0.9), inset 0 1px 0 rgba(255,255,255,0.12);
+      transition: transform 60ms ease, box-shadow 60ms ease, background 120ms ease;
+    }
+
+    .btn-tactile:active {
+      transform: translateY(2px);
+      box-shadow: 0 1px 0 rgba(8, 11, 18, 0.9), inset 0 1px 0 rgba(255,255,255,0.08);
+    }
