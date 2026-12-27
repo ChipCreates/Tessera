@@ -79,12 +79,20 @@ on Tessera's stack.
 
 ## Build order
 
-1. **Package Tessera properly.** Self-contained build (no CDN Tailwind /
-   React / Babel, no in-browser JSX), service worker + PWA manifest, zero
-   external calls so "offline-first" is true. Fix the README's known gaps.
+1. ~~**Package Tessera properly.**~~ **Done 2026-12-27.** Stack per Chip:
+   Tauri 2 Rust wrapper + React + Three.js + SQLite3. Vite/React/TS/
+   Tailwind self-contained build (no CDN, no in-browser JSX), PWA
+   manifest + service worker precaching the shell incl. sql.js WASM,
+   SQLite storage (rusqlite native / sql.js+IndexedDB web, same kv
+   schema, legacy localStorage migration), known gaps fixed (next-3 UI,
+   WASD + DAS/ARR, persisted settings, auto-pause, zoom allowed),
+   lazy-loaded Three.js playground foundation preview on the menu,
+   engine + Rust DB tests passing. Full documentation compiled into
+   `docs/` the same pass. Blast gameplay itself not yet implemented.
 2. **Bring the playground in** behind Tessera's menu, reusing the
    GEOMETRIC Three.js + Rapier work: sandbox first, then Blast/Tower
-   levels with the locked rules above.
+   levels with the locked rules above. (Open: port/merge vs. rebuild;
+   naming — see `DECISIONS.md`.)
 3. **Level flow**: falling on-ramp into 3D Blast/Tower alternation, with
    the smoothed transition Chip was set to verdict.
 4. **Ship as a Grey Harbor chapter** when Chip says so.

@@ -3,34 +3,82 @@
 A Grey Harbor falling-block puzzle. No ads, no accounts, no subscriptions,
 no tracking.
 
-Tessera is the base game. The block-blast game will be built as an
-**extension of Tessera** — a Blast mode family inside this game, sharing its
-pieces, look, sound, scoring, and achievements — rather than as a separate
-title. See [docs/BLAST-EXTENSION.md](docs/BLAST-EXTENSION.md).
+Tessera is the base game. The block-blast playground — designed and locked
+with Chip on 2026-12-22 — will be built as an **extension of Tessera**,
+growing outward from the falling game, rather than as a separate title.
 
-## Current state
+**Documentation: [docs/README.md](docs/README.md)** — design authority,
+decision log, and discussion records all live in `docs/`.
 
-`index.html` is Chip's original single-file implementation
-(`Tessera - Grey Harbor.html`, recovered 2026-12-27 from
-`/mnt/Deep_Forge/Projects/tetris/` on Leviathan), seeded here byte-for-byte
-as the starting point:
+## The game
 
 - **Standard** — classic 4-tile tetrominoes
 - **Expert** — all 12 pentominoes
 - **Master** — mixed 4- and 5-tile pieces
 - Bag randomizer, hold, ghost piece (outline / solid / off), wall kicks,
-  460 ms lock delay, next queue
-- Achievements and per-mode high scores in `localStorage`
+  460 ms lock delay, next queue showing all 3 upcoming pieces
+- Achievements and per-mode high scores, persisted in SQLite (see Storage)
 - Synthesized sound effects (no audio files)
-- Keyboard (arrows / Z / X / C / Space / P), swipe-tap-flick touch,
-  on-screen controls
+- Keyboard (arrows / WASD with DAS/ARR, Z / X / C / Space / P),
+  swipe-tap-flick touch, on-screen controls
+- Settings (ghost / mute / touch pad) persisted; auto-pause when the
+  tab/app loses visibility
+- **Playground Preview** on the menu: lazy-loaded Three.js scene (8×8
+  volume, tiles settling with gravity) — the foundation the locked Blast
+  design builds on. Blast gameplay itself is not in yet.
 
-## Known gaps before this ships as a Grey Harbor chapter
+The original single-file implementation is preserved byte-for-byte at
+`legacy/tessera-original.html`.
 
-- Tailwind, React, and Babel load from CDNs and JSX compiles in the browser,
-  so the menu's "offline-first" claim is not yet true. Packaging pass:
-  self-contained build, service worker, PWA manifest, no external calls.
-- Next queue holds 3 pieces; the UI shows 1.
-- No DAS/ARR handling or WASD; keyboard relies on OS key repeat.
-- Ghost / mute / touch-pad settings are not persisted.
-- No auto-pause when the tab loses visibility.
+## Stack
+
+Proper Rust wrapper + React + Three.js + SQLite3 (Chip, 2026-12-27),
+mirroring KingCraft conventions:
+
+- **Frontend**: React 19 + Vite + TypeScript + Tailwind 4. No CDN or
+  external runtime references; relative base (`./`) so the same `dist/`
+  works at a domain root, a subpath, and in the Tauri webview.
+- **Native**: Tauri 2 (`src-tauri/`, identifier `net.greyharbor.tessera`),
+  minimal capabilities (core + Tessera's own storage commands).
+- **3D**: Three.js, code-split into a lazy chunk — never in first paint.
+- **PWA**: manifest + icons + hand-rolled service worker precaching the
+  app shell including the sql.js WASM. Offline-first is now true.
+
+## Storage
+
+SQLite everywhere, one kv schema (`kv(key, value)`, JSON values,
+`PRAGMA user_version = 1`), Rust owns the schema
+(`src-tauri/src/db.rs`):
+
+1. **Tauri**: rusqlite (bundled) at `tessera.sqlite3` in the app data dir,
+   via `storage_get_all` / `storage_set` / `storage_delete` commands.
+2. **Web/PWA**: sql.js (SQLite WASM, self-hosted `sql-wasm.wasm`) with the
+   database file persisted as a blob in IndexedDB.
+3. **Fallback**: localStorage if sql.js cannot load.
+
+Legacy localStorage keys from the single-file original
+(`tessera_gh_stats_v1`, `tessera_gh_achievements_v1`,
+`tessera_gh_settings_v1`) migrate on first run. Adapter:
+`src/game/storage.ts`.
+
+## Run / build / test
+
+    npm install
+    npm run dev        # web dev, http://localhost:5173
+    npm test           # engine unit tests (vitest)
+    npm run build      # tsc + production build into dist/
+    npm run preview    # serve dist/ locally
+    npm run tauri dev  # desktop app (Rust wrapper)
+    npm run tauri build
+
+Rust DB tests: `cd src-tauri && cargo test`.
+
+## Current state
+
+Packaging pass done 2026-12-27: self-contained offline build, PWA,
+SQLite storage, Tauri 2 wrapper, Three.js playground foundation, known
+gaps fixed, engine + Rust tests passing. Next is bringing the playground
+in behind Tessera's menu per `docs/BLAST-EXTENSION.md` — open calls
+(port vs. rebuild, naming, Level 6 transition verdict) are logged in
+`docs/DECISIONS.md`. This repo is private; nothing here is public copy,
+and it ships as a Grey Harbor chapter only when Chip says so.
