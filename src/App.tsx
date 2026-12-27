@@ -712,7 +712,7 @@ export default function TesseraApp() {
                 onClick={() => setShowPlayground(true)}
                 className="btn-tactile rounded-xl px-3 py-2 text-[11px] font-bold text-sky-300"
               >
-                Playground Preview (3D)
+                Geo Sandbox (3D)
               </button>
             </div>
           )}
@@ -772,9 +772,9 @@ export default function TesseraApp() {
         </div>
       </footer>
 
-      {/* Three.js Playground Preview (lazy-loaded) */}
+      {/* Geo sandbox — Three.js, lazy-loaded, subordinate to the game */}
       {showPlayground && (
-        <Suspense fallback={<div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/90 text-slate-300 text-sm">Loading playground…</div>}>
+        <Suspense fallback={<div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/90 text-slate-300 text-sm">Loading Geo…</div>}>
           <Playground onClose={() => setShowPlayground(false)} />
         </Suspense>
       )}

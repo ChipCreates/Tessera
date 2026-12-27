@@ -1,4 +1,6 @@
-# Tessera — Blast playground extension
+# Tessera — Geo sandbox / Blast extension
+
+Naming (locked 2026-12-27): the app and game are **Tessera**, first-class. The playground inside it is **Geo** — just a sandbox, back of the bus. GEOMETRIC is the retired design-doc name.
 
 Direction (Chip, 2026-12-27): Tessera is the new base for the block-blast
 game, and the block-blast game is an **extension of Tessera**.

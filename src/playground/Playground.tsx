@@ -178,7 +178,7 @@ export default function Playground({ onClose }: { onClose: () => void }) {
     <div className="fixed inset-0 z-40 bg-[#0b0f17] flex flex-col">
       <div className="flex items-center justify-between px-4 py-3">
         <div>
-          <div className="text-sm font-extrabold tracking-tight text-white">PLAYGROUND</div>
+          <div className="text-sm font-extrabold tracking-tight text-white">GEO SANDBOX</div>
           <div className="text-[10px] tracking-widest uppercase text-slate-400">
             Build. Balance. Break. Play. — foundation preview
           </div>

@@ -23,7 +23,7 @@ decision log, and discussion records all live in `docs/`.
   swipe-tap-flick touch, on-screen controls
 - Settings (ghost / mute / touch pad) persisted; auto-pause when the
   tab/app loses visibility
-- **Playground Preview** on the menu: lazy-loaded Three.js scene (8×8
+- **Geo Sandbox** on the menu (the playground inside Tessera — subordinate to the game): lazy-loaded Three.js scene (8×8
   volume, tiles settling with gravity) — the foundation the locked Blast
   design builds on. Blast gameplay itself is not in yet.
 
