@@ -27,13 +27,15 @@ mandatory objectives. The foundation every challenge mode builds on.
 
 **Blast** — "Build the plane, blast the plane."
 
-- Layered 3D volume: **8×8 footprint, 6 layers** (384 cells). Not flat
+- Layered 3D volume: originally **8×8 footprint, 6 layers** (384 cells);
+  **superseded 2026-12-28** by Chip's orientation-aware cube — portrait
+  **8×8×8**, landscape **12×8×8** (see Status below). Not flat
   Block Blast, not falling Tetris.
 - Pieces **settle with gravity**, dropped in and resting on what is below
   (Rapier physics).
-- **Only full planes clear**: a complete 8×8 plane (64 cells) blasts out
-  and everything above drops. Plane-progress HUD is essential; piece
-  weights lean big.
+- **Only full planes clear**: a complete plane (64 cells portrait,
+  96 landscape) blasts out and everything above drops. Plane-progress
+  HUD is essential; piece weights lean big.
 - **Tray of 3** classic polyominoes (1–5 cells), weighted toward larger
   classics. Fair piece generation is the anti-Block-Blast promise.
 - **Full 3D rotation**: spin flat, tip onto a side, stand upright.
@@ -101,6 +103,19 @@ on Tessera's stack.
    lazy chunk behind "Geo Sandbox (3D)". Naming locked: Tessera
    first-class, Geo the subordinate sandbox — but a real part of the
    app, not reference code (Chip, 2026-12-27).
-3. **Level flow**: falling on-ramp into 3D Blast/Tower alternation, with
-   the smoothed transition Chip was set to verdict.
+3. **Level flow**: falling on-ramp into 3D Blast/Tower alternation.
+   **Done 2026-12-28** as Campaign (falling stages 1–3, then alternating
+   Blast/Tower) via the Tessera_2 merge; the old Geo falling-levels
+   on-ramp does not return. Chip's playtest verdict is still open.
 4. **Ship as a Grey Harbor chapter** when Chip says so.
+
+## Status (2026-12-28)
+
+Tessera_2 (Chip's Gemini/AI Studio build) merged into this repo — see
+`discussions/2026-12-28-tessera2-merge.md` for what came over, what was
+restored, and Chip's locked calls: width-filling landscape board,
+orientation-aware Blast cube (8×8×8 portrait / 12×8×8 landscape,
+superseding 8×8×6), hierarchy reaffirmed (Classic/Campaign front, Geo
+behind one door), self-hosted fonts. Cylinder and pyramid Blast arenas
+came over with the merge. Tessera_2 itself was left in place; archiving
+it is Chip's call after playtesting the merged build.

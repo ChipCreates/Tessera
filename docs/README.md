@@ -23,9 +23,11 @@ rewritten.
   Challenges (Blast, Tower, Balance, Demolition, Bridge), Workshop;
   geometry/materials/physics systems; phased development strategy.
 - [`design/BLAST-DESIGN.md`](design/BLAST-DESIGN.md) — Blast decisions
-  locked with Chip 2026-12-22: 8×8×6 layered volume, gravity settle, only
-  full 64-cell planes clear, tray of 3 classic polyominoes, full 3D
-  rotation; Tower as alternating level type; onboarding ramp.
+  locked with Chip 2026-12-22: layered volume (8×8×6 as locked then;
+  dimensions superseded 2026-12-28 by the orientation-aware cube —
+  see DECISIONS.md), gravity settle, only full planes clear, tray of 3
+  classic polyominoes, full 3D rotation; Tower as alternating level
+  type; onboarding ramp.
 - [`design/TOWER-DESIGN.md`](design/TOWER-DESIGN.md) — Tower decisions
   locked 2026-12-22: build upward, height is the score, materials/mass
   strategy.
@@ -61,6 +63,12 @@ authority — see above.
   block-blast as its extension, repo/folder creation, the correction that
   the playground was already designed, stack direction
   (Tauri 2 + React + Three.js + SQLite3), packaging pass.
+- [`discussions/2026-12-28-tessera2-merge.md`](discussions/2026-12-28-tessera2-merge.md)
+  — Chip's Gemini/AI Studio build (Tessera_2) merged into Tessera:
+  what Gemini built, what was missing/baggage, Chip's locked calls
+  (width-filling landscape board, orientation-aware 8×8×8 / 12×8×8
+  Blast cube superseding 8×8×6, hierarchy reaffirmed, self-hosted
+  fonts), merge shape, and what remains unverified.
 
 ### Provenance notes
 

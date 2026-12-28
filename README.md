@@ -4,8 +4,12 @@ A Grey Harbor falling-block puzzle. No ads, no accounts, no subscriptions,
 no tracking.
 
 Tessera is the base game. The block-blast playground — designed and locked
-with Chip on 2026-12-22 — will be built as an **extension of Tessera**,
+with Chip on 2026-12-22 — is built as an **extension of Tessera**,
 growing outward from the falling game, rather than as a separate title.
+On 2026-12-28 Chip's Gemini/AI Studio build (Tessera_2) was merged into
+this repo: landscape board, Campaign, and grown-up Geo scenes, with the
+original packaging (Tauri, SQLite, PWA, tests) restored around them.
+See `docs/discussions/2026-12-28-tessera2-merge.md`.
 
 **Documentation: [docs/README.md](docs/README.md)** — design authority,
 decision log, and discussion records all live in `docs/`.
@@ -23,30 +27,42 @@ decision log, and discussion records all live in `docs/`.
   swipe-tap-flick touch, on-screen controls
 - Settings (ghost / mute / touch pad) persisted; auto-pause when the
   tab/app loses visibility
-- **Responsive layout** — phone column with touch pad on mobile; at desktop widths (≥1024px) a three-column layout (hold/score panel, height-sized board, next queue + best scores + keyboard legend), no touch pad.
-- **Geo Sandbox** on the menu (the playground inside Tessera — subordinate to the game): lazy-loaded Three.js scene (8×8
-  volume, tiles settling with gravity) — the foundation the locked Blast
-  design builds on. Playground, Blast, Tower, and the falling-levels on-ramp are integrated and playable in the sandbox.
+- **Campaign** — falling stages 1–3, then alternating 3D Blast/Tower
+  stages with briefings and goals; the 2D→3D on-ramp.
+- **Responsive layout** — portrait phone column with touch pad; in
+  landscape the board **fills the width** (up to 36 columns, 14 rows at
+  compact height / 20 otherwise, re-centering on rotation) between rails
+  holding mode/hold/next/scores/keyboard legend.
+- **Geo Sandbox** behind one door (the playground inside Tessera —
+  subordinate to the game, back of the bus): lazy-loaded Three.js +
+  Rapier with **Blast** (orientation-aware cube: 8×8×8 portrait,
+  12×8×8 landscape; plus cylinder and pyramid arenas), **Tower**, and the
+  free **Playground**. Classic and Campaign are the front door; Geo is
+  the sandbox inside.
 
 The original single-file implementation is preserved byte-for-byte at
 `legacy/tessera-original.html`.
 
 **Geo** — the playground inside Tessera — is the GEOMETRIC sandbox/Blast/
 Tower codebase (Three.js + Rapier, designed 2026-12-22) integrated into
-this app on 2026-12-27: `src/geo/` (playground, Blast, Tower, falling
-levels, systems, core), textures/HDRI in `public/` (CC0, credits kept),
-lazy-loaded behind the menu's "Geo Sandbox (3D)" so Tessera's first paint
-stays light. Tessera is the first-class game; Geo is its sandbox.
+this app on 2026-12-27 and grown by the Tessera_2 merge on 2026-12-28:
+`src/geo/` (playground, Blast incl. cylinder/pyramid, Tower, systems,
+core incl. adaptive quality), textures/HDRI in `public/` (CC0, credits
+kept), lazy-loaded behind the "Geo Sandbox" door so Tessera's first
+paint stays light. Tessera is the first-class game; Geo is its sandbox.
 ChipCreates/geometric is retired/archived; its full history was imported
-(git subtree) before integration, so nothing was lost.
+(git subtree) before integration, so nothing was lost. The footer build
+marker ("merged build 2026-12-28") identifies the merged build.
 
 ## Stack
 
 Proper Rust wrapper + React + Three.js + SQLite3 (Chip, 2026-12-27),
 mirroring KingCraft conventions:
 
-- **Frontend**: React 19 + Vite + TypeScript + Tailwind 4. No CDN or
-  external runtime references; relative base (`./`) so the same `dist/`
+- **Frontend**: React 19 + Vite + TypeScript + Tailwind 4 + Lucide icons.
+  No CDN or external runtime references — fonts (Bricolage Grotesque /
+  Plus Jakarta Sans / JetBrains Mono, SIL OFL 1.1) are self-hosted in
+  `public/fonts/` and precached; relative base (`./`) so the same `dist/`
   works at a domain root, a subpath, and in the Tauri webview.
 - **Native**: Tauri 2 (`src-tauri/`, identifier `net.greyharbor.tessera`),
   minimal capabilities (core + Tessera's own storage commands).
@@ -68,8 +84,8 @@ SQLite everywhere, one kv schema (`kv(key, value)`, JSON values,
 
 Legacy localStorage keys from the single-file original
 (`tessera_gh_stats_v1`, `tessera_gh_achievements_v1`,
-`tessera_gh_settings_v1`) migrate on first run. Adapter:
-`src/game/storage.ts`.
+`tessera_gh_settings_v1`, plus `tessera_gh_3d_records_v1` from the
+Tessera_2 merge) migrate on first run. Adapter: `src/game/storage.ts`.
 
 ## Run / build / test
 
@@ -85,10 +101,12 @@ Rust DB tests: `cd src-tauri && cargo test`.
 
 ## Current state
 
-Packaging pass done 2026-12-27: self-contained offline build, PWA,
-SQLite storage, Tauri 2 wrapper, Three.js playground foundation, known
-gaps fixed, engine + Rust tests passing. Next is bringing the playground
-in behind Tessera's menu per `docs/BLAST-EXTENSION.md` — open calls
-(port vs. rebuild, naming, Level 6 transition verdict) are logged in
-`docs/DECISIONS.md`. This repo is private; nothing here is public copy,
-and it ships as a Grey Harbor chapter only when Chip says so.
+Packaging pass done 2026-12-27; Geo integrated the same day; Tessera_2
+(Gemini/AI Studio) merged 2026-12-28 — landscape width-filling board,
+Campaign, cylinder/pyramid Blast, orientation-aware 8×8×8 / 12×8×8 cube,
+self-hosted fonts, hierarchy reaffirmed (Classic/Campaign front, Geo
+behind its door). Engine tests passing; real-device rotation, the Tauri
+window, and Chip's playtest verdict are still open, as is archiving
+Tessera_2. Open calls are logged in `docs/DECISIONS.md`. This repo is
+private; nothing here is public copy, and it ships as a Grey Harbor
+chapter only when Chip says so.
