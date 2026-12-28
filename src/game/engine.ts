@@ -394,8 +394,33 @@ export const resizeBoard = (
 };
 
 /**
- * Compute ideal square-cell grid dimensions for the available center stage.
- * Portrait keeps classic 10×20; landscape expands columns to fill the space.
+ * Gradual widening (Chip, 2026-12-28): Classic starts at the standard
+ * portrait width (10 cols) even in landscape — wide rows took too long to
+ * fill when the board filled the viewport from level 1. Each completed
+ * level adds 2 columns (L1=10, L2=12, L3=14, …), capped at the
+ * viewport-fill width for the current stage/orientation (landscape up to
+ * 36; portrait fill is 10, so portrait stays 10). Campaign falling stages
+ * use the same curve keyed to their level (stages 2–3 start at level 3,
+ * i.e. 14 cols in landscape).
+ */
+export const COLS_PER_LEVEL = 2;
+export const MAX_COLS = 36;
+
+/** Uncapped-by-viewport board width for a level, saturating at MAX_COLS. */
+export const widthForLevel = (level: number): number => {
+  const lvl = Math.max(1, Math.floor(level) || 1);
+  return Math.min(MAX_COLS, COLS + COLS_PER_LEVEL * (lvl - 1));
+};
+
+/** Actual board width: the level's width, capped at the fill width. */
+export const effectiveColsForLevel = (level: number, fillCols: number): number =>
+  Math.min(widthForLevel(level), Math.max(COLS, Math.floor(fillCols) || COLS));
+
+/**
+ * Compute the viewport-FILL grid dimensions for the available center stage:
+ * the widest the board may grow at high levels. Portrait fill is the
+ * classic 10×20; landscape fill expands columns to fill the space (max 36).
+ * The board's actual width is effectiveColsForLevel(level, fill.cols).
  */
 export const computeGridDimensions = (
   containerW: number,
@@ -408,6 +433,6 @@ export const computeGridDimensions = (
   }
   const rows = isCompactHeight ? 14 : 20;
   const aspect = Math.max(containerW - 8, 1) / Math.max(containerH - 8, 1);
-  const cols = Math.max(COLS, Math.min(36, Math.round(aspect * rows)));
+  const cols = Math.max(COLS, Math.min(MAX_COLS, Math.round(aspect * rows)));
   return { cols, rows };
 };

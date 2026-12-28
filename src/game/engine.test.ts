@@ -212,3 +212,59 @@ describe('Blast cube dimensions by orientation (Chip, 2026-12-28)', () => {
     });
   });
 });
+
+import {
+  COLS_PER_LEVEL,
+  MAX_COLS,
+  widthForLevel,
+  effectiveColsForLevel,
+} from './engine';
+
+describe('gradual widening (Chip, 2026-12-28)', () => {
+  it('starts at the standard portrait width and grows +2 cols per level', () => {
+    expect(COLS_PER_LEVEL).toBe(2);
+    expect([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(widthForLevel)).toEqual([
+      10, 12, 14, 16, 18, 20, 22, 24, 26, 28,
+    ]);
+    // Start-level chips start at that level's width (chip 10 = 28 cols).
+    expect(widthForLevel(10)).toBe(28);
+  });
+  it('saturates at 36 cols and clamps bogus levels to level 1 width', () => {
+    expect(widthForLevel(13)).toBe(34);
+    expect(widthForLevel(14)).toBe(MAX_COLS);
+    expect(widthForLevel(99)).toBe(MAX_COLS);
+    expect(widthForLevel(0)).toBe(10);
+    expect(widthForLevel(-3)).toBe(10);
+  });
+  it('caps at the viewport-fill width for the orientation', () => {
+    // Portrait fill is 10: portrait stays 10 at every level.
+    expect(effectiveColsForLevel(1, 10)).toBe(10);
+    expect(effectiveColsForLevel(10, 10)).toBe(10);
+    // Phone landscape fill ~25x14: cap reached at level 9 (26 -> 25).
+    expect(effectiveColsForLevel(8, 25)).toBe(24);
+    expect(effectiveColsForLevel(9, 25)).toBe(25);
+    expect(effectiveColsForLevel(20, 25)).toBe(25);
+    // Desktop fill ~27x20: cap reached at level 10 (28 -> 27).
+    expect(effectiveColsForLevel(9, 27)).toBe(26);
+    expect(effectiveColsForLevel(10, 27)).toBe(27);
+    // Rotation: width = min(level width, fill) in both directions.
+    expect(effectiveColsForLevel(5, 27)).toBe(18);
+    expect(effectiveColsForLevel(5, 10)).toBe(10);
+    // A fill below the classic width never shrinks the well under 10.
+    expect(effectiveColsForLevel(1, 6)).toBe(10);
+  });
+  it('widening by one level re-centers the stack with no cell loss', () => {
+    const board = emptyBoard(widthForLevel(1), 14);
+    board[13][0] = { grad: 'a', color: '#fff' };
+    board[13][9] = { grad: 'b', color: '#fff' };
+    board[12][4] = { grad: 'c', color: '#fff' };
+    const widened = resizeBoard(board, widthForLevel(2), 14);
+    expect(widened.dx).toBe(1);
+    expect(widened.board[0]).toHaveLength(12);
+    expect(widened.board[13][1]?.grad).toBe('a');
+    expect(widened.board[13][10]?.grad).toBe('b');
+    expect(widened.board[12][5]?.grad).toBe('c');
+    const cells = widened.board.flat().filter(Boolean);
+    expect(cells).toHaveLength(3);
+  });
+});

@@ -1,12 +1,13 @@
 // Per-segment level structure (Chip, 2026-12-28): several levels within
 // each segment, changing it up throughout — not five new games.
 import type { BlastArenaShape } from '../geo/host';
+import { widthForLevel } from './engine';
 
 export interface ClassicLevel { level: number; name: string; note: string }
 const CLASSIC_NAMES = ['Warmup','Steady','Quickening','Crosscurrent','Squall','Gale','Breakers','Maelstrom','Tempest','Typhoon'];
 export const CLASSIC_LEVELS: ClassicLevel[] = CLASSIC_NAMES.map((name, i) => ({
   level: i + 1, name,
-  note: i === 0 ? 'Classic pace' : `Starts at level ${i + 1} speed`,
+  note: i === 0 ? `Classic pace · ${widthForLevel(1)} cols` : `Level ${i + 1} speed · ${widthForLevel(i + 1)} cols`,
 }));
 
 export interface BlastLevel { level: number; name: string; shape: BlastArenaShape; goalPlanes: number }

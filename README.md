@@ -36,9 +36,18 @@ decision log, and discussion records all live in `docs/`.
   (rising targets, shrinking platforms), Geo Free Play + 8 sandbox
   challenges; unlocks persist.
 - **Responsive layout** — portrait phone column with touch pad; in
-  landscape the board **fills the width** (up to 36 columns, 14 rows at
-  compact height / 20 otherwise, re-centering on rotation) between rails
-  holding mode/hold/next/scores/keyboard legend.
+  landscape the board sits between rails holding
+  mode/hold/next/scores/keyboard legend (14 rows at compact height / 20
+  otherwise, re-centering on rotation).
+- **Gradual widening** (Chip, 2026-12-28) — the well starts at the
+  standard portrait width (10 cols) even in landscape and widens +2 cols
+  per completed level (L1=10, L2=12, L3=14, …, L10=28, saturating at 36),
+  capped at the viewport-fill width (phone landscape ~25 cols, desktop
+  ~27; portrait stays 10). On level-up the walls visibly slide out over
+  ~800 ms with a level banner while falling pauses; the stack re-centers
+  with no piece loss. Start-level chips start at that level's width, and
+  Campaign falling stages widen on the same curve (stages 2–3 start at
+  level 3 = 14 cols in landscape).
 - **Progression menu** — Classic · Campaign · **Blast** · **Tower** ·
   **Geo**, in that order (Chip, 2026-12-28). Blast (orientation-aware
   cube: 8×8×8 portrait, 12×8×8 landscape; plus cylinder and pyramid
@@ -57,7 +66,7 @@ kept), lazy-loaded behind the Blast/Tower/Geo menu items so Tessera's first
 paint stays light. Tessera is the first-class game; Geo is its sandbox.
 ChipCreates/geometric is retired/archived; its full history was imported
 (git subtree) before integration, so nothing was lost. The footer build
-marker ("merged build 2026-12-28 · levels") identifies the build.
+marker ("merged build 2026-12-28 · widening") identifies the build.
 
 ## Stack
 

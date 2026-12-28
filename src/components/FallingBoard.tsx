@@ -16,6 +16,7 @@ import {
   clearRows,
   resizeBoard,
   computeGridDimensions,
+  effectiveColsForLevel,
   type ActivePiece,
   type Board,
   type ModeKey,
@@ -35,6 +36,9 @@ import {
 import { useViewportLayout } from '../hooks/useViewportLayout';
 
 export type GhostMode = 'outline' | 'solid' | 'off';
+
+/** How long the walls take to slide outward on a level-up widening. */
+const WIDEN_MS = 800;
 
 interface MiniPieceProps {
   def: PieceDef | null | undefined;
@@ -139,10 +143,33 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
     cols: COLS,
     rows: ROWS,
   });
+  // Measured center-stage px size, for explicit board width/height so the
+  // widening can CSS-transition the outer box (walls slide out).
+  const [stageSize, setStageSize] = useState<{ w: number; h: number } | null>(null);
+  // True while the level-up widening animation runs: gravity + input pause.
+  const [widening, setWidening] = useState(false);
+  // True while the board box should transition its width (level-up widening
+  // or start-level chip preview); off for rotation/resize so those snap.
+  const [animatingWidth, setAnimatingWidth] = useState(false);
+  const [levelBanner, setLevelBanner] = useState<{
+    level: number;
+    cols: number;
+    widened: boolean;
+    key: number;
+  } | null>(null);
 
   const bagRef = useRef<PieceDef[]>([]);
   const gridSizeRef = useRef(gridSize);
   gridSizeRef.current = gridSize;
+  // Viewport-fill dimensions: the cap the level width grows toward.
+  const fillRef = useRef<{ cols: number; rows: number }>({ cols: COLS, rows: ROWS });
+  // Level whose width the board should show: the selected start level in
+  // the menu (chip preview), the live level in play.
+  const levelForWidthRef = useRef(level);
+  levelForWidthRef.current = phase === 'menu' && !campaign ? startLevel : level;
+  const gameStartLevelRef = useRef(campaign?.startLevel ?? startLevel);
+  const widenTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const bannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lockTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lockResetsRef = useRef(0);
   const touchRef = useRef<{
@@ -167,6 +194,7 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
     modeKey: activeModeKey,
     clearingRows,
     campaign,
+    widening,
   });
 
   stateRef.current = {
@@ -182,6 +210,7 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
     modeKey: activeModeKey,
     clearingRows,
     campaign,
+    widening,
   };
 
   const drawPiece = useCallback((mk: ModeKey) => {
@@ -203,7 +232,18 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
       const first = drawPiece(selectedMode);
       const q = [drawPiece(selectedMode), drawPiece(selectedMode), drawPiece(selectedMode)];
 
-      const { cols, rows } = gridSizeRef.current;
+      // Start at this level's width (start-level chips included), capped
+      // at the viewport fill for the current orientation.
+      gameStartLevelRef.current = initialLevel;
+      if (widenTimerRef.current) clearTimeout(widenTimerRef.current);
+      if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
+      setWidening(false);
+      setAnimatingWidth(false);
+      setLevelBanner(null);
+      const rows = fillRef.current.rows;
+      const cols = effectiveColsForLevel(initialLevel, fillRef.current.cols);
+      gridSizeRef.current = { cols, rows };
+      setGridSize({ cols, rows });
       setBoard(emptyBoard(cols, rows));
       setActive(spawnPiece(first, cols));
       setNextQueue(q);
@@ -219,8 +259,39 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
     [activeModeKey, campaign, drawPiece, onModeChange, startLevel],
   );
 
-  // Dynamically measure center stage and resize the board grid so landscape
-  // fills the entire available space with crisp square cells (no portrait column).
+  // Resize the live board to new grid dimensions, re-centering the stack
+  // and shifting the falling piece with it (no piece loss on widening).
+  const applyGridSize = useCallback((cols: number, rows: number) => {
+    const prev = gridSizeRef.current;
+    if (prev.cols === cols && prev.rows === rows) return;
+    gridSizeRef.current = { cols, rows };
+    setGridSize({ cols, rows });
+
+    const { board: curBoard, active: curActive } = stateRef.current;
+    const { board: nextBoard, dx, dy } = resizeBoard(curBoard, cols, rows);
+    setBoard(nextBoard);
+    if (curActive) {
+      const pieceW = curActive.shape[0]?.length ?? 1;
+      let nx = Math.max(0, Math.min(cols - pieceW, curActive.x + dx));
+      let ny = curActive.y + dy;
+      if (ny >= rows) ny = rows - 1;
+      while (ny > -curActive.shape.length && collides(nextBoard, curActive.shape, nx, ny)) {
+        ny -= 1;
+      }
+      if (collides(nextBoard, curActive.shape, nx, ny)) {
+        const resp = spawnPiece(curActive.def, cols);
+        setActive(collides(nextBoard, resp.shape, resp.x, resp.y) ? null : resp);
+      } else {
+        setActive({ ...curActive, x: nx, y: ny });
+      }
+    }
+  }, []);
+
+  // Dynamically measure the center stage. The fill dimensions are the cap;
+  // the board's actual width is the current level's width capped at fill
+  // (Chip, 2026-12-28: start at 10 cols, widen +2 per level). Rotation /
+  // resize recompute fill and re-center via applyGridSize, snapping (no
+  // width transition) so the board tracks the viewport.
   useEffect(() => {
     const el = stageRef.current;
     if (!el) return;
@@ -236,32 +307,12 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
       if (Math.abs(w - lastW) < 2 && Math.abs(h - lastH) < 2) return;
       lastW = w;
       lastH = h;
+      setStageSize({ w, h });
 
-      const { cols, rows } = computeGridDimensions(w, h, isLandscape, isCompactHeight);
-      const prev = gridSizeRef.current;
-      if (prev.cols === cols && prev.rows === rows) return;
-
-      gridSizeRef.current = { cols, rows };
-      setGridSize({ cols, rows });
-
-      const { board: curBoard, active: curActive } = stateRef.current;
-      const { board: nextBoard, dx, dy } = resizeBoard(curBoard, cols, rows);
-      setBoard(nextBoard);
-      if (curActive) {
-        const pieceW = curActive.shape[0]?.length ?? 1;
-        let nx = Math.max(0, Math.min(cols - pieceW, curActive.x + dx));
-        let ny = curActive.y + dy;
-        if (ny >= rows) ny = rows - 1;
-        while (ny > -curActive.shape.length && collides(nextBoard, curActive.shape, nx, ny)) {
-          ny -= 1;
-        }
-        if (collides(nextBoard, curActive.shape, nx, ny)) {
-          const resp = spawnPiece(curActive.def, cols);
-          setActive(collides(nextBoard, resp.shape, resp.x, resp.y) ? null : resp);
-        } else {
-          setActive({ ...curActive, x: nx, y: ny });
-        }
-      }
+      const fill = computeGridDimensions(w, h, isLandscape, isCompactHeight);
+      fillRef.current = fill;
+      const cols = effectiveColsForLevel(levelForWidthRef.current, fill.cols);
+      applyGridSize(cols, fill.rows);
     };
 
     const schedule = () => {
@@ -279,7 +330,20 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
       if (rafId) cancelAnimationFrame(rafId);
       ro.disconnect();
     };
-  }, [isLandscape, isCompactHeight]);
+  }, [isLandscape, isCompactHeight, applyGridSize]);
+
+  // Menu start-level chips preview that level's width: picking a chip
+  // animates the (covered) board wider/narrower behind the menu, and the
+  // game then starts at exactly that width.
+  useEffect(() => {
+    if (campaign || phase !== 'menu') return;
+    const cols = effectiveColsForLevel(startLevel, fillRef.current.cols);
+    if (cols === gridSizeRef.current.cols) return;
+    setAnimatingWidth(true);
+    applyGridSize(cols, fillRef.current.rows);
+    const timer = setTimeout(() => setAnimatingWidth(false), WIDEN_MS + 60);
+    return () => clearTimeout(timer);
+  }, [campaign, phase, startLevel, applyGridSize]);
 
   // Auto-start when entering a campaign falling stage
   useEffect(() => {
@@ -400,7 +464,7 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
         const newLines = curLines + count;
         const newLevel = curCampaign
           ? curCampaign.startLevel + Math.floor(newLines / 5)
-          : Math.floor(newLines / 10) + 1;
+          : gameStartLevelRef.current + Math.floor(newLines / 10);
 
         setScore(newScore);
         setLines(newLines);
@@ -426,6 +490,45 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
             curCampaign.onStageComplete(newScore, newLines);
             return;
           }
+          if (newLevel > curLevel) {
+            // Level up: widen the well by the curve (+2 cols, capped at
+            // the viewport fill). The stack re-centers via resizeBoard,
+            // the next piece spawns on the widened board, and falling +
+            // input pause while the walls slide out. At the cap (or in
+            // portrait, fill=10) there is no widening to animate, so play
+            // continues under the banner without the pause.
+            const targetCols = effectiveColsForLevel(newLevel, fillRef.current.cols);
+            const curCols = filtered[0]?.length ?? COLS;
+            const widened = targetCols > curCols;
+            const boardAfter = widened
+              ? resizeBoard(filtered, targetCols, filtered.length).board
+              : filtered;
+            if (widened) {
+              gridSizeRef.current = { cols: targetCols, rows: filtered.length };
+              setGridSize({ cols: targetCols, rows: filtered.length });
+              setAnimatingWidth(true);
+              setWidening(true);
+            }
+            SFX.levelUp();
+            setLevelBanner({ level: newLevel, cols: targetCols, widened, key: Date.now() });
+            if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
+            bannerTimerRef.current = setTimeout(() => setLevelBanner(null), 1500);
+            spawnNext(boardAfter);
+            if (widened) {
+              const reduced =
+                typeof window !== 'undefined' &&
+                window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+              if (widenTimerRef.current) clearTimeout(widenTimerRef.current);
+              widenTimerRef.current = setTimeout(
+                () => {
+                  setWidening(false);
+                  setAnimatingWidth(false);
+                },
+                reduced ? 60 : WIDEN_MS,
+              );
+            }
+            return;
+          }
           spawnNext(filtered);
         }, 250);
       } else {
@@ -438,8 +541,8 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
 
   const movePiece = useCallback(
     (dx: number, dy: number, isSoftDrop = false) => {
-      const { phase: p, board: b, active: act, clearingRows: cr } = stateRef.current;
-      if (p !== 'playing' || !act || cr.length > 0) return false;
+      const { phase: p, board: b, active: act, clearingRows: cr, widening: wd } = stateRef.current;
+      if (p !== 'playing' || !act || cr.length > 0 || wd) return false;
       if (!collides(b, act.shape, act.x + dx, act.y + dy)) {
         const moved = { ...act, x: act.x + dx, y: act.y + dy };
         setActive(moved);
@@ -457,8 +560,8 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
 
   const rotatePiece = useCallback(
     (dir = 1) => {
-      const { phase: p, board: b, active: act, clearingRows: cr } = stateRef.current;
-      if (p !== 'playing' || !act || cr.length > 0) return;
+      const { phase: p, board: b, active: act, clearingRows: cr, widening: wd } = stateRef.current;
+      if (p !== 'playing' || !act || cr.length > 0 || wd) return;
       const rotated = rotateMatrix(act.shape, dir);
       const kicks = [
         [0, 0],
@@ -484,8 +587,8 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
   );
 
   const hardDrop = useCallback(() => {
-    const { phase: p, board: b, active: act, clearingRows: cr } = stateRef.current;
-    if (p !== 'playing' || !act || cr.length > 0) return;
+    const { phase: p, board: b, active: act, clearingRows: cr, widening: wd } = stateRef.current;
+    if (p !== 'playing' || !act || cr.length > 0 || wd) return;
     const gy = getGhostY(b, act);
     const dist = gy - act.y;
     if (dist > 0) setScore((s) => s + dist * 2);
@@ -502,8 +605,9 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
       nextQueue: q,
       modeKey: mk,
       clearingRows: cr,
+      widening: wd,
     } = stateRef.current;
-    if (p !== 'playing' || !act || !ch || cr.length > 0) return;
+    if (p !== 'playing' || !act || !ch || cr.length > 0 || wd) return;
     clearTimeout(lockTimerRef.current ?? undefined);
     lockTimerRef.current = null;
     lockResetsRef.current = 0;
@@ -523,11 +627,11 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
 
   // Gravity loop
   useEffect(() => {
-    if (phase !== 'playing' || !active || clearingRows.length > 0) return;
+    if (phase !== 'playing' || !active || clearingRows.length > 0 || widening) return;
     const interval = getDropInterval(level);
     const timer = setInterval(() => {
-      const { board: b, active: act, phase: p, clearingRows: cr } = stateRef.current;
-      if (p !== 'playing' || !act || cr.length > 0) return;
+      const { board: b, active: act, phase: p, clearingRows: cr, widening: wd } = stateRef.current;
+      if (p !== 'playing' || !act || cr.length > 0 || wd) return;
       if (!collides(b, act.shape, act.x, act.y + 1)) {
         setActive((prev) => (prev ? { ...prev, y: prev.y + 1 } : null));
         if (lockTimerRef.current) {
@@ -542,9 +646,16 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
       }
     }, interval);
     return () => clearInterval(timer);
-  }, [phase, level, active, clearingRows.length, lockPiece]);
+  }, [phase, level, active, clearingRows.length, widening, lockPiece]);
 
-  useEffect(() => () => clearTimeout(lockTimerRef.current ?? undefined), []);
+  useEffect(
+    () => () => {
+      clearTimeout(lockTimerRef.current ?? undefined);
+      if (widenTimerRef.current) clearTimeout(widenTimerRef.current);
+      if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
+    },
+    [],
+  );
 
   // Keyboard controls with DAS/ARR auto-repeat
   useEffect(() => {
@@ -758,6 +869,16 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
 
   const activeCols = board[0]?.length ?? gridSize.cols;
   const activeRows = board.length || gridSize.rows;
+  // Explicit px box (square cells) so a widening can transition the outer
+  // width while the inner grid, already at the new column count and
+  // centered, is revealed by the sliding walls — no cell squash, and the
+  // re-centered stack stays put. Falls back to container units pre-measure.
+  const boardW = stageSize
+    ? Math.min(stageSize.w, (stageSize.h * activeCols) / activeRows)
+    : null;
+  const boardH = stageSize
+    ? Math.min(stageSize.h, (stageSize.w * activeRows) / activeCols)
+    : null;
 
   return (
     <div
@@ -1030,28 +1151,67 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
           style={{ containerType: 'size' }}
         >
           <div
-            className={`relative rounded-xl overflow-hidden border border-slate-700/70 shadow-2xl shadow-black/60 board-grid-bg ${
+            data-board-cols={activeCols}
+            data-board-rows={activeRows}
+            data-widening={widening || undefined}
+            className={`relative rounded-xl overflow-hidden border border-slate-700/70 shadow-2xl shadow-black/60 ${
               boardPop ? 'board-pop' : ''
-            }`}
+            } ${widening ? 'board-widening' : ''}`}
             style={{
-              width: `min(100cqw, calc(100cqh * ${activeCols} / ${activeRows}))`,
-              height: `min(100cqh, calc(100cqw * ${activeRows} / ${activeCols}))`,
+              width: boardW ?? `min(100cqw, calc(100cqh * ${activeCols} / ${activeRows}))`,
+              height: boardH ?? `min(100cqh, calc(100cqw * ${activeRows} / ${activeCols}))`,
               maxWidth: '100%',
               maxHeight: '100%',
               backgroundColor: 'var(--bg-board)',
-              display: 'grid',
-              gridTemplateColumns: `repeat(${activeCols}, 1fr)`,
-              gridTemplateRows: `repeat(${activeRows}, 1fr)`,
-              gap: '1px',
-              padding: '4px',
+              transition: animatingWidth
+                ? `width ${WIDEN_MS}ms cubic-bezier(0.16, 1, 0.3, 1), height ${WIDEN_MS}ms cubic-bezier(0.16, 1, 0.3, 1)`
+                : 'none',
             }}
           >
-            {displayCells}
+            <div
+              className="board-grid-bg"
+              style={{
+                position: 'absolute',
+                top: 0,
+                left: '50%',
+                height: '100%',
+                aspectRatio: `${activeCols} / ${activeRows}`,
+                transform: 'translateX(-50%)',
+                display: 'grid',
+                gridTemplateColumns: `repeat(${activeCols}, 1fr)`,
+                gridTemplateRows: `repeat(${activeRows}, 1fr)`,
+                gap: '1px',
+                padding: '4px',
+                backgroundSize: `${100 / activeCols}% ${100 / activeRows}%`,
+              }}
+            >
+              {displayCells}
+            </div>
 
-            {/* Clean Start Overlay */}
+            {/* Level-up banner (the well widens) */}
+            {levelBanner && (
+              <div
+                key={levelBanner.key}
+                data-level-banner={levelBanner.level}
+                className="level-banner absolute top-3 left-1/2 z-30 rounded-xl border border-sky-400/60 bg-[#0b1626]/92 px-4 py-2 text-center shadow-2xl shadow-black/60"
+              >
+                <div className="font-display text-lg font-extrabold leading-tight text-white">
+                  Level {levelBanner.level}
+                </div>
+                <div className="text-[11px] font-medium leading-tight text-sky-300">
+                  {levelBanner.widened
+                    ? `The well widens — ${levelBanner.cols} cols`
+                    : `${levelBanner.cols} cols`}
+                </div>
+              </div>
+            )}
+          </div>
+
+            {/* Clean Start Overlay (stage-level panel: the board behind it
+                is only as wide as the selected start level) */}
             {phase === 'menu' && !campaign && (
               <div
-                className={`absolute inset-0 bg-[#090d16]/94 flex flex-col items-center justify-center text-center z-20 overflow-y-auto ${
+                className={`absolute left-1/2 top-1/2 z-20 flex max-h-[98%] w-[min(560px,98%)] -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center overflow-y-auto rounded-2xl border border-slate-700/60 bg-[#090d16]/94 text-center shadow-2xl shadow-black/60 ${
                   isCompactHeight ? 'p-3' : 'p-5'
                 }`}
               >
@@ -1065,13 +1225,13 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
                 </h1>
                 {!isCompactHeight && (
                   <p className="text-xs sm:text-sm text-slate-400 mb-5 max-w-[340px] leading-relaxed">
-                    Classic 4-tile tetrominoes and 12 pentominoes. Choose a tier to begin.
+                    Classic 4-tile tetrominoes and 12 pentominoes. The well starts 10 cols wide and widens +2 every level. Choose a tier to begin.
                   </p>
                 )}
 
                 <div
                   className={`w-full mb-3 ${
-                    isLandscape && activeCols >= 16
+                    isLandscape
                       ? 'max-w-[560px] grid grid-cols-3 gap-2'
                       : 'max-w-[300px] space-y-2'
                   }`}
@@ -1082,7 +1242,7 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
                       type="button"
                       onClick={() => startGame(m.key)}
                       className={`w-full btn-tactile rounded-xl flex ${
-                        isLandscape && activeCols >= 16
+                        isLandscape
                           ? 'flex-col items-center justify-center text-center px-2.5 py-2.5 gap-1'
                           : 'items-center justify-between text-left px-3.5 py-2.5'
                       }`}
@@ -1095,7 +1255,7 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
                       </div>
                       <div
                         className={`font-mono-num ${
-                          isLandscape && activeCols >= 16 ? 'text-center' : 'text-right'
+                          isLandscape ? 'text-center' : 'text-right'
                         }`}
                       >
                         <div className="text-xs font-semibold text-sky-300">{m.tileLabel}</div>
@@ -1108,7 +1268,7 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
                 </div>
                 <div className="w-full max-w-[560px]">
                   <div className="text-[11px] font-semibold tracking-wider uppercase text-slate-500 mb-1.5">
-                    Start level — {CLASSIC_LEVELS[startLevel - 1]?.name}
+                    Start level — {CLASSIC_LEVELS[startLevel - 1]?.name} · {gridSize.cols} cols
                   </div>
                   <div className="flex flex-wrap justify-center gap-1.5">
                     {CLASSIC_LEVELS.map((l) => {
@@ -1213,7 +1373,6 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
                 </div>
               </div>
             )}
-          </div>
         </main>
 
         {/* Right Rail (Landscape only: Metrics + Next Queue + Action Anchor) */}
@@ -1227,7 +1386,7 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
                 {score.toLocaleString()}
               </span>
             </div>
-            <div className="grid grid-cols-2 gap-1.5 text-xs border-t border-slate-800/80 pt-1.5">
+            <div className="grid grid-cols-3 gap-1.5 text-xs border-t border-slate-800/80 pt-1.5">
               <div>
                 <div className="text-[9px] text-slate-400 uppercase">Lvl</div>
                 <div className="font-mono-num text-sm font-semibold text-sky-300">
@@ -1238,6 +1397,12 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
                 <div className="text-[9px] text-slate-400 uppercase">Lines</div>
                 <div className="font-mono-num text-sm font-semibold text-emerald-300">
                   {lines}
+                </div>
+              </div>
+              <div>
+                <div className="text-[9px] text-slate-400 uppercase">Cols</div>
+                <div className="font-mono-num text-sm font-semibold text-amber-300">
+                  {activeCols}
                 </div>
               </div>
             </div>

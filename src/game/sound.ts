@@ -92,6 +92,11 @@ const createSoundEngine = () => {
       tone(659.25, 0.26, 'sine', 0.07, 880, 180);
     },
     spawn: () => tone(310, 0.045, 'sine', 0.035, 380),
+    levelUp: () => {
+      tone(440, 0.14, 'triangle', 0.06, 440);
+      tone(659.25, 0.16, 'triangle', 0.06, 659.25, 90);
+      tone(880, 0.24, 'sine', 0.065, 1174.66, 180);
+    },
     uiClick: () => tone(420, 0.03, 'sine', 0.025, 480),
   };
 };

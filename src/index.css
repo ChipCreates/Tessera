@@ -141,11 +141,33 @@ body,
   animation: toastSlide 3.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+/* Level-up banner shown while the well widens (Chip, 2026-12-28). */
+@keyframes levelBanner {
+  0% { opacity: 0; transform: translate(-50%, -8px) scale(0.96); }
+  14% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  82% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -6px) scale(0.98); }
+}
+
+.level-banner {
+  animation: levelBanner 1.45s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  pointer-events: none;
+}
+
+/* Walls glow while they slide outward during a widening. */
+.board-widening {
+  border-color: rgba(56, 189, 248, 0.85) !important;
+  box-shadow:
+    0 0 0 1px rgba(56, 189, 248, 0.45),
+    0 0 28px rgba(56, 189, 248, 0.35),
+    0 24px 48px rgba(0, 0, 0, 0.6) !important;
+}
+
 .board-grid-bg {
   background-image:
     linear-gradient(to right, rgba(148, 163, 184, 0.055) 1px, transparent 1px),
     linear-gradient(to bottom, rgba(148, 163, 184, 0.055) 1px, transparent 1px);
-  background-size: 10% 5%;
+  /* background-size set inline from the live cols/rows. */
 }
 
 /* Structural panels — solid/translucent without backdrop-filter over WebGL */
