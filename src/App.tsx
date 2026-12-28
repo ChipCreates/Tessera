@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, Suspense, lazy } from 'react';
-import { Volume2, VolumeX, Trophy } from 'lucide-react';
+import { Volume2, VolumeX, Trophy, Keyboard } from 'lucide-react';
 import {
   ACHIEVEMENTS_DEF,
   DEFAULT_3D_RECORDS,
@@ -13,6 +13,12 @@ import {
   type ThreeDRecords,
 } from './game/engine';
 import { SFX } from './game/sound';
+import {
+  actionForKey,
+  mergeBindings,
+  setLiveBindings,
+  type BindingMap,
+} from './game/bindings';
 import { storageGet, storageSet } from './game/storage';
 import { FallingBoard, type GhostMode } from './components/FallingBoard';
 // Campaign and Geo are code-split so Classic first paint stays light;
@@ -24,6 +30,7 @@ const GeoViewport = lazy(() =>
   import('./components/GeoViewport').then((m) => ({ default: m.GeoViewport })),
 );
 import { AwardsModal } from './components/AwardsModal';
+import { SettingsModal } from './components/SettingsModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { useViewportLayout } from './hooks/useViewportLayout';
 import type { BlastArenaShape } from './geo/host';
@@ -31,6 +38,7 @@ import type { BlastArenaShape } from './geo/host';
 interface PersistedSettings {
   muted?: boolean;
   ghostMode?: GhostMode;
+  bindings?: BindingMap;
 }
 
 // Hierarchy (locked 2026-12-27, reaffirmed 2026-12-28): Classic and
@@ -49,7 +57,7 @@ const GEO_ITEMS: Array<{ key: GeoSection; label: string }> = [
 ];
 
 /** Visible build marker so a merged build is never mistaken for a stale one. */
-export const BUILD_MARKER = 'merged build 2026-12-28';
+export const BUILD_MARKER = 'merged build 2026-12-28 · audio+keys';
 
 const SectionLoading: React.FC<{ label: string }> = ({ label }) => (
   <div className="w-full h-full flex items-center justify-center bg-[#070b14] text-slate-300">
@@ -97,12 +105,35 @@ export default function App() {
 
   const [toast, setToast] = useState<{ title: string; key: number } | null>(null);
   const [showAwards, setShowAwards] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
 
-  // Sync mute state to global SFX engine & storage
+  const [bindings, setBindings] = useState<BindingMap>(() => {
+    const saved = storageGet<PersistedSettings>(STORAGE_KEY_SETTINGS, {});
+    return mergeBindings(saved.bindings);
+  });
+
+  // Sync settings to engines, the live binding map, and storage
   useEffect(() => {
     SFX.setMuted(muted);
-    storageSet(STORAGE_KEY_SETTINGS, { muted, ghostMode });
-  }, [muted, ghostMode]);
+    setLiveBindings(bindings);
+    storageSet(STORAGE_KEY_SETTINGS, { muted, ghostMode, bindings });
+  }, [muted, ghostMode, bindings]);
+
+
+  // General keys: mute toggle, Esc closes modals (pause handled in-game).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      const action = actionForKey(bindings, 'general', e.key);
+      if (action === 'general.mute' && !e.repeat) setMuted((m) => !m);
+      else if (action === 'general.escape') {
+        setShowSettings(false);
+        setShowAwards(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [bindings]);
 
   const unlockAchievement = useCallback((id: string) => {
     setUnlocked((prev) => {
@@ -258,6 +289,18 @@ export default function App() {
             type="button"
             onClick={() => {
               SFX.uiClick();
+              setShowSettings(true);
+            }}
+            className="btn-tactile w-8 h-8 sm:w-9 sm:h-9 rounded-lg flex items-center justify-center text-slate-300 hover:text-white"
+            title="Settings — key bindings"
+            aria-label="Settings — key bindings"
+          >
+            <Keyboard className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              SFX.uiClick();
               setShowAwards(true);
             }}
             className="btn-tactile h-8 sm:h-9 px-2.5 sm:px-3.5 rounded-lg text-xs font-semibold text-slate-100 flex items-center gap-1.5 sm:gap-2 whitespace-nowrap shrink-0"
@@ -283,6 +326,7 @@ export default function App() {
             onUnlockAchievement={unlockAchievement}
             ghostMode={ghostMode}
             onCycleGhostMode={cycleGhostMode}
+            bindings={bindings}
           />
         )}
 
@@ -298,6 +342,7 @@ export default function App() {
             onTowerBest={recordTowerBest}
             ghostMode={ghostMode}
             onCycleGhostMode={cycleGhostMode}
+            bindings={bindings}
           />
           </Suspense>
         )}
@@ -357,6 +402,7 @@ export default function App() {
             onBlastWin={(score, planes) => recordBlastProgress(planes, score)}
             onNextStage={() => setBlastLevel((l) => l + 1)}
             nextStageLabel={`Challenge ${blastLevel + 1}`}
+            bindings={bindings}
           />
         )}
 
@@ -371,10 +417,11 @@ export default function App() {
             onTowerWin={(h) => recordTowerBest(h)}
             onNextStage={() => setTowerLevel((l) => l + 1)}
             nextStageLabel={`Height ${(4.2 + towerLevel * 1.2).toFixed(1)} m`}
+            bindings={bindings}
           />
         )}
 
-        {geoSection === 'sandbox' && <GeoViewport mode="playground" />}
+        {geoSection === 'sandbox' && <GeoViewport mode="playground" bindings={bindings} />}
             </Suspense>
             </div>
           </div>
@@ -395,6 +442,13 @@ export default function App() {
       </footer>
 
       {/* Unified Records & Achievements Modal */}
+      <SettingsModal
+        open={showSettings}
+        onClose={() => setShowSettings(false)}
+        bindings={bindings}
+        onBindingsChange={setBindings}
+      />
+
       <AwardsModal
         open={showAwards}
         onClose={() => setShowAwards(false)}

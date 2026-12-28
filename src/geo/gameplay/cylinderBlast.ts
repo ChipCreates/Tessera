@@ -11,6 +11,7 @@ import {
 } from '../core/sceneSetup';
 import { MATERIAL_META, materialFor } from '../systems/textures';
 import { SFX } from '../../game/sound';
+import { actionForKey, getLiveBindings } from '../../game/bindings';
 
 /**
  * CYLINDER BLAST 3D — Concentric radial ring arena with curved beveled
@@ -913,26 +914,27 @@ export class CylinderBlastScene implements GeoScene {
       'keydown',
       (e) => {
         if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-        const k = e.key.toLowerCase();
-        if (k === 'r') this.rotateYaw();
-        else if (k === 't' || k === 'f') this.tipPitch();
-        else if (k === 'q') this.rig.orbit(-55, 0);
-        else if (k === 'e') this.rig.orbit(55, 0);
-        else if (k === ' ' || k === 'enter') {
+        const action = actionForKey(getLiveBindings(), 'geo', e.key);
+        if (action === 'geo.rotateYaw') this.rotateYaw();
+        else if (action === 'geo.tip') this.tipPitch();
+        else if (action === 'geo.orbitLeft') this.rig.orbit(-55, 0);
+        else if (action === 'geo.orbitRight') this.rig.orbit(55, 0);
+        else if (action === 'geo.place') {
           e.preventDefault();
           this.placeCurrent();
-        } else if (k === '1' || k === '2' || k === '3') {
-          this.selectTray(Number(k) - 1);
-        } else if (k === 'arrowleft' || k === 'a') {
+        } else if (action === 'geo.tray1') this.selectTray(0);
+        else if (action === 'geo.tray2') this.selectTray(1);
+        else if (action === 'geo.tray3') this.selectTray(2);
+        else if (action === 'geo.left') {
           e.preventDefault();
           this.nudgeCameraRelative(-1, 0);
-        } else if (k === 'arrowright' || k === 'd') {
+        } else if (action === 'geo.right') {
           e.preventDefault();
           this.nudgeCameraRelative(1, 0);
-        } else if (k === 'arrowup' || k === 'w') {
+        } else if (action === 'geo.forward') {
           e.preventDefault();
           this.nudgeCameraRelative(0, 1);
-        } else if (k === 'arrowdown' || k === 's') {
+        } else if (action === 'geo.back') {
           e.preventDefault();
           this.nudgeCameraRelative(0, -1);
         }

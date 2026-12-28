@@ -23,6 +23,13 @@ import {
 } from '../game/engine';
 import { SFX } from '../game/sound';
 import { UnifiedControlDock } from './UnifiedControlDock';
+import { KeyLegend } from './KeyLegend';
+import {
+  actionForKey,
+  defaultBindings,
+  normalizeKey,
+  type BindingMap,
+} from '../game/bindings';
 import { useViewportLayout } from '../hooks/useViewportLayout';
 
 export type GhostMode = 'outline' | 'solid' | 'off';
@@ -84,6 +91,7 @@ interface FallingBoardProps {
   onUnlockAchievement: (id: string) => void;
   ghostMode: GhostMode;
   onCycleGhostMode: () => void;
+  bindings?: BindingMap;
   campaign?: CampaignFallingConfig;
 }
 
@@ -95,6 +103,7 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
   onUnlockAchievement,
   ghostMode,
   onCycleGhostMode,
+  bindings = defaultBindings(),
   campaign,
 }) => {
   const activeModeKey: ModeKey = campaign ? campaign.modeKey : modeKey;
@@ -562,18 +571,12 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
     };
 
     const moveAction = (key: string): { action: string; fn: () => void } | null => {
-      switch (key) {
-        case 'ArrowLeft':
-        case 'a':
-        case 'A':
+      switch (actionForKey(bindings, 'falling', key)) {
+        case 'falling.left':
           return { action: 'left', fn: () => movePiece(-1, 0) };
-        case 'ArrowRight':
-        case 'd':
-        case 'D':
+        case 'falling.right':
           return { action: 'right', fn: () => movePiece(1, 0) };
-        case 'ArrowDown':
-        case 's':
-        case 'S':
+        case 'falling.down':
           return { action: 'down', fn: () => movePiece(0, 1, true) };
         default:
           return null;
@@ -583,10 +586,11 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       const { phase: p } = stateRef.current;
-      if (['ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp', ' '].includes(e.key)) {
+      if (['arrowleft', 'arrowright', 'arrowdown', 'arrowup', 'space'].includes(normalizeKey(e.key))) {
         e.preventDefault();
       }
-      if (e.key === 'p' || e.key === 'P') {
+      const action = actionForKey(bindings, 'falling', e.key);
+      if (action === 'falling.pause' || action === 'general.escape') {
         if (e.repeat) return;
         if (p === 'playing') setPhase('paused');
         else if (p === 'paused') setPhase('playing');
@@ -600,19 +604,13 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
         startRepeat(move.action, move.fn);
       } else if (e.repeat) {
         return;
-      } else if (
-        e.key === 'ArrowUp' ||
-        e.key === 'w' ||
-        e.key === 'W' ||
-        e.key === 'x' ||
-        e.key === 'X'
-      ) {
+      } else if (action === 'falling.rotateCw') {
         rotatePiece(1);
-      } else if (e.key === 'z' || e.key === 'Z') {
+      } else if (action === 'falling.rotateCcw') {
         rotatePiece(-1);
-      } else if (e.key === ' ') {
+      } else if (action === 'falling.hardDrop') {
         hardDrop();
-      } else if (e.key === 'c' || e.key === 'C' || e.key === 'Shift') {
+      } else if (action === 'falling.hold') {
         holdPiece();
       }
     };
@@ -631,7 +629,7 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
       window.removeEventListener('blur', stopAll);
       stopAll();
     };
-  }, [movePiece, rotatePiece, hardDrop, holdPiece]);
+  }, [movePiece, rotatePiece, hardDrop, holdPiece, bindings]);
 
   // Touch & swipe gestures
   const onTouchStart = (e: React.TouchEvent) => {
@@ -974,6 +972,8 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
             )}
           </div>
 
+          {!isCompactHeight && <KeyLegend bindings={bindings} scope="falling" />}
+
           {/* Left-Thumb Touch Move Pad for Phones in Landscape */}
           {isCompactHeight && (
             <div className="surface-panel rounded-xl p-2 mt-auto">
@@ -1258,31 +1258,6 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
               </button>
             </div>
 
-            {!isCompactHeight && (
-              <div className="hidden lg:block surface-panel rounded-xl p-3.5 space-y-1.5 text-[11px] text-slate-400">
-                <div className="font-medium text-slate-300 mb-1">Keyboard Controls</div>
-                <div className="flex justify-between">
-                  <span>Move</span>
-                  <span className="font-mono-num text-slate-200">← → / A D</span>
-                </div>
-                <div className="flex justify-between">
-                  <span>Soft drop</span>
-                  <span className="font-mono-num text-slate-200">↓ / S</span>
-                </div>
-                <div className="flex justify-between">
-                  <span>Rotate</span>
-                  <span className="font-mono-num text-slate-200">↑ / W / X · Z</span>
-                </div>
-                <div className="flex justify-between">
-                  <span>Hard drop</span>
-                  <span className="font-mono-num text-slate-200">Space</span>
-                </div>
-                <div className="flex justify-between">
-                  <span>Hold</span>
-                  <span className="font-mono-num text-slate-200">C / Shift</span>
-                </div>
-              </div>
-            )}
           </div>
         </aside>
         )}

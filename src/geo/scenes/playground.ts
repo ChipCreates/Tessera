@@ -12,6 +12,7 @@ import {
 import { ARENA_HALF, buildArena } from '../systems/arena';
 import { Blocks } from '../systems/blocks';
 import { SFX } from '../../game/sound';
+import { actionForKey, getLiveBindings } from '../../game/bindings';
 
 /**
  * GEO SANDBOX — Subordinate 3D physics playground inside Tessera.
@@ -328,6 +329,22 @@ export class PlaygroundScene implements GeoScene {
     );
 
     el.addEventListener('contextmenu', (e) => e.preventDefault(), { signal: sig });
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+        const action = actionForKey(getLiveBindings(), 'geo', e.key);
+        if (action === 'geo.place') {
+          e.preventDefault();
+          this.spawnShape('box');
+        } else if (action === 'geo.tray1') this.spawnShape('sphere');
+        else if (action === 'geo.tray2') this.spawnShape('plank');
+        else if (action === 'geo.tray3') this.spawnEnergy();
+        else if (action === 'geo.orbitLeft') this.rig.orbit(-55, 0);
+        else if (action === 'geo.orbitRight') this.rig.orbit(55, 0);
+      },
+      { signal: sig },
+    );
   }
 
   private stepDrag(): void {

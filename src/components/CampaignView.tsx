@@ -1,7 +1,8 @@
-import React, { useState, useCallback, Suspense, lazy } from 'react';
+import React, { useState, useCallback, useEffect, Suspense, lazy } from 'react';
 import { ArrowRight, Check, Layers, Box, Building2 } from 'lucide-react';
 import { getCampaignStage, type ModeKey } from '../game/engine';
 import { FallingBoard, type GhostMode } from './FallingBoard';
+import { actionForKey, defaultBindings, type BindingMap } from '../game/bindings';
 // Geo (Three.js + Rapier) is code-split: Campaign falling stages and the
 // Classic first paint never download it. It loads when a 3D stage opens.
 const GeoViewport = lazy(() =>
@@ -27,6 +28,7 @@ interface CampaignViewProps {
   onTowerBest: (height: number) => void;
   ghostMode: GhostMode;
   onCycleGhostMode: () => void;
+  bindings?: BindingMap;
 }
 
 const PREVIEW_STAGES = [1, 2, 3, 4, 5, 6];
@@ -41,6 +43,7 @@ export const CampaignView: React.FC<CampaignViewProps> = ({
   onTowerBest,
   ghostMode,
   onCycleGhostMode,
+  bindings = defaultBindings(),
 }) => {
   const [currentStageNum, setCurrentStageNum] = useState<number>(Math.max(1, highestUnlocked));
   const [showBriefing, setShowBriefing] = useState<boolean>(true);
@@ -50,6 +53,21 @@ export const CampaignView: React.FC<CampaignViewProps> = ({
   } | null>(null);
 
   const stage = getCampaignStage(currentStageNum);
+
+  // Briefing keyboard nav: place/confirm key starts the stage.
+  useEffect(() => {
+    if (!showBriefing) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      const action = actionForKey(bindings, 'geo', e.key);
+      if (action === 'geo.place') {
+        e.preventDefault();
+        setShowBriefing(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [showBriefing, bindings]);
 
   const advanceToStage = useCallback(
     (nextStage: number) => {
@@ -219,6 +237,7 @@ export const CampaignView: React.FC<CampaignViewProps> = ({
               onUnlockAchievement={onUnlockAchievement}
               ghostMode={ghostMode}
               onCycleGhostMode={onCycleGhostMode}
+              bindings={bindings}
               campaign={{
                 stage: stage.stage,
                 title: stage.title,
@@ -271,6 +290,7 @@ export const CampaignView: React.FC<CampaignViewProps> = ({
             onBlastWin={handleBlastWin}
             onNextStage={() => advanceToStage(stage.stage + 1)}
             nextStageLabel={`Stage ${stage.stage + 1}: Tower 3D`}
+            bindings={bindings}
           />
           </Suspense>
         ) : (
@@ -285,6 +305,7 @@ export const CampaignView: React.FC<CampaignViewProps> = ({
             onTowerWin={handleTowerWin}
             onNextStage={() => advanceToStage(stage.stage + 1)}
             nextStageLabel={`Stage ${stage.stage + 1}: Blast 3D`}
+            bindings={bindings}
           />
           </Suspense>
         )}

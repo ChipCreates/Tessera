@@ -17,6 +17,7 @@ import {
 } from '../core/sceneSetup';
 import { MATERIAL_META, materialFor } from '../systems/textures';
 import { SFX } from '../../game/sound';
+import { actionForKey, getLiveBindings } from '../../game/bindings';
 
 /**
  * BLAST 3D — Cube arena dimensions are orientation-aware (Chip,
@@ -1207,32 +1208,33 @@ export class BlastScene implements GeoScene {
       'keydown',
       (e) => {
         if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-        const k = e.key.toLowerCase();
-        if (k === 'r') this.rotateYaw();
-        else if (k === 't') this.tipPitch();
-        else if (k === 'q') this.rig.orbit(-55, 0);
-        else if (k === 'e') this.rig.orbit(55, 0);
-        else if (k === ' ' || k === 'enter') {
+        const action = actionForKey(getLiveBindings(), 'geo', e.key);
+        if (action === 'geo.rotateYaw') this.rotateYaw();
+        else if (action === 'geo.tip') this.tipPitch();
+        else if (action === 'geo.orbitLeft') this.rig.orbit(-55, 0);
+        else if (action === 'geo.orbitRight') this.rig.orbit(55, 0);
+        else if (action === 'geo.place') {
           e.preventDefault();
           this.place();
-        } else if (k === 'tab') {
+        } else if (action === 'geo.cycleTray') {
           e.preventDefault();
           const open = this.tray.map((p, i) => (p.used ? -1 : i)).filter((i) => i >= 0);
           if (open.length > 0) {
             this.selectTray(open[(open.indexOf(this.selected) + 1) % open.length]);
           }
-        } else if (k === '1' || k === '2' || k === '3') {
-          this.selectTray(Number(k) - 1);
-        } else {
+        } else if (action === 'geo.tray1') this.selectTray(0);
+        else if (action === 'geo.tray2') this.selectTray(1);
+        else if (action === 'geo.tray3') this.selectTray(2);
+        else {
           const moves: Record<string, [number, number]> = {
-            arrowleft: [-1, 0], a: [-1, 0],
-            arrowright: [1, 0], d: [1, 0],
-            arrowup: [0, 1], w: [0, 1],
-            arrowdown: [0, -1], s: [0, -1],
+            'geo.left': [-1, 0],
+            'geo.right': [1, 0],
+            'geo.forward': [0, 1],
+            'geo.back': [0, -1],
           };
-          if (moves[k]) {
+          if (action && moves[action]) {
             e.preventDefault();
-            this.nudgeCameraRelative(moves[k][0], moves[k][1]);
+            this.nudgeCameraRelative(moves[action][0], moves[action][1]);
           }
         }
       },

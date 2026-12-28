@@ -12,6 +12,7 @@ import {
 import { Blocks, createBlockPreviewGeometry } from '../systems/blocks';
 import { MATERIAL_META } from '../systems/textures';
 import { SFX } from '../../game/sound';
+import { actionForKey, getLiveBindings } from '../../game/bindings';
 
 /**
  * TOWER 3D — Locked design:
@@ -583,26 +584,27 @@ export class TowerScene implements GeoScene {
       'keydown',
       (e) => {
         if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-        const k = e.key.toLowerCase();
-        if (k === 'q') this.rig.orbit(-55, 0);
-        else if (k === 'e') this.rig.orbit(55, 0);
-        else if (k === 'r') this.rotateYaw(1);
-        else if (k === 't') this.tipPitch(1);
-        else if (k === ' ' || k === 'enter') {
+        const action = actionForKey(getLiveBindings(), 'geo', e.key);
+        if (action === 'geo.orbitLeft') this.rig.orbit(-55, 0);
+        else if (action === 'geo.orbitRight') this.rig.orbit(55, 0);
+        else if (action === 'geo.rotateYaw') this.rotateYaw(1);
+        else if (action === 'geo.tip') this.tipPitch(1);
+        else if (action === 'geo.place') {
           e.preventDefault();
           this.dropPiece();
-        } else if (k === '1' || k === '2' || k === '3') {
-          this.selectTray(Math.min(Number(k) - 1, this.tray.length - 1));
-        } else {
+        } else if (action === 'geo.tray1') this.selectTray(0);
+        else if (action === 'geo.tray2') this.selectTray(Math.min(1, this.tray.length - 1));
+        else if (action === 'geo.tray3') this.selectTray(Math.min(2, this.tray.length - 1));
+        else {
           const moves: Record<string, [number, number]> = {
-            arrowleft: [-1, 0], a: [-1, 0],
-            arrowright: [1, 0], d: [1, 0],
-            arrowup: [0, 1], w: [0, 1],
-            arrowdown: [0, -1], s: [0, -1],
+            'geo.left': [-1, 0],
+            'geo.right': [1, 0],
+            'geo.forward': [0, 1],
+            'geo.back': [0, -1],
           };
-          if (moves[k]) {
+          if (action && moves[action]) {
             e.preventDefault();
-            this.nudgeCameraRelative(moves[k][0], moves[k][1]);
+            this.nudgeCameraRelative(moves[action][0], moves[action][1]);
           }
         }
       },

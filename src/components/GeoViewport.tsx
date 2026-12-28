@@ -20,6 +20,8 @@ import {
 } from 'lucide-react';
 import { CompassRose, EnvironmentSpinBar } from './CameraHud';
 import { UnifiedControlDock } from './UnifiedControlDock';
+import { KeyLegend } from './KeyLegend';
+import { actionForKey, defaultBindings, type BindingMap } from '../game/bindings';
 import { useViewportLayout } from '../hooks/useViewportLayout';
 import type {
   BlastArenaShape,
@@ -50,6 +52,7 @@ interface GeoViewportProps {
   onTowerWin?: (height: number) => void;
   onNextStage?: () => void;
   nextStageLabel?: string;
+  bindings?: BindingMap;
 }
 
 const SANDBOX_SHAPES: Array<{ kind: BlockKind; label: string }> = [
@@ -186,6 +189,7 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
   onTowerWin,
   onNextStage,
   nextStageLabel = 'Next Level',
+  bindings = defaultBindings(),
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<BlastScene | CylinderBlastScene | TowerScene | PlaygroundScene | null>(null);
@@ -214,11 +218,11 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-      if (e.key.toLowerCase() === 'h') setDockOpen((v) => !v);
+      if (actionForKey(bindings, 'general', e.key) === 'general.dock') setDockOpen((v) => !v);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [bindings]);
 
   useEffect(() => {
     if (loading || error) return;
@@ -905,6 +909,7 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
               </div>
             </div>
           )}
+          {!isCompactHeight && <KeyLegend bindings={bindings} scope="geo" compact />}
         </aside>
       )}
 
