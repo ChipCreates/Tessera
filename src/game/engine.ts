@@ -1,6 +1,5 @@
-// Tessera game engine: pieces, modes, and pure board logic.
-// Extracted from Chip's original single-file implementation (2026-12-27
-// packaging pass) so the Blast playground extension can share it.
+// Tessera core engine: pieces, modes, pure board logic, Campaign stage
+// definitions, and unified achievements across 2D Falling + 3D Blast & Tower.
 
 export interface PieceDef {
   id: string;
@@ -11,14 +10,20 @@ export interface PieceDef {
   shape: number[][];
 }
 
-export type ModeKey = "standard" | "expert" | "master";
+export type ModeKey = 'standard' | 'expert' | 'master';
+
+// Hierarchy (locked 2026-12-27, reaffirmed 2026-12-28): Classic and
+// Campaign are the front door. Geo is the subordinate sandbox behind one
+// door; Blast / Tower / playground live inside it, never as top-level peers.
+export type AppSection = 'classic' | 'campaign' | 'geo';
+export type GeoSection = 'blast' | 'tower' | 'sandbox';
 
 export interface Mode {
   key: ModeKey;
   label: string;
   subtitle: string;
   pool: PieceDef[];
-  badge: string;
+  tileLabel: string;
 }
 
 export interface Cell {
@@ -35,57 +40,216 @@ export interface ActivePiece {
   y: number;
 }
 
+export interface ThreeDRecords {
+  blastBestScore: number;
+  blastTotalPlanes: number;
+  towerBestHeight: number;
+  campaignHighestStage: number;
+}
+
+export const DEFAULT_3D_RECORDS: ThreeDRecords = {
+  blastBestScore: 0,
+  blastTotalPlanes: 0,
+  towerBestHeight: 0,
+  campaignHighestStage: 1,
+};
+
+export type CampaignStageKind = 'falling' | 'blast' | 'tower';
+
+export interface CampaignStage {
+  stage: number;
+  kind: CampaignStageKind;
+  arenaShape?: 'cube' | 'cylinder' | 'pyramid';
+  title: string;
+  subtitle: string;
+  briefing: string;
+  tip: string;
+  goalValue: number;
+  goalUnit: string;
+  fallingMode?: ModeKey;
+  startLevel?: number;
+}
+
+/**
+ * Coherent Tessera Campaign progression:
+ * - Stages 1–3: Falling-block foundation (Tetrominoes -> faster -> Pentomino blend)
+ * - Stage 4: Dimension Shift into 3D Blast (Cube: 8×8×8 portrait, 12×8×8 landscape)
+ * - Stage 5: First 3D Tower (build to 4.2m and hold stability for 2s)
+ * - Stage 6+: Rotating 3D arenas (Cylinder Ring -> Stepped Pyramid -> Cube) alternating with Tower 3D
+ */
+export function getCampaignStage(stage: number): CampaignStage {
+  const s = Math.max(1, Math.floor(stage));
+  if (s === 1) {
+    return {
+      stage: 1,
+      kind: 'falling',
+      title: 'Harbor Warmup',
+      subtitle: '2D Falling · Tetrominoes',
+      briefing: 'Clear 4 horizontal lines using classic 4-tile tetrominoes to establish your footing.',
+      tip: 'Use Space for hard drops and C to hold a piece for later.',
+      goalValue: 4,
+      goalUnit: 'lines',
+      fallingMode: 'standard',
+      startLevel: 1,
+    };
+  }
+  if (s === 2) {
+    return {
+      stage: 2,
+      kind: 'falling',
+      title: 'Rising Tide',
+      subtitle: '2D Falling · Faster Pace',
+      briefing: 'Gravity accelerates. Clear 6 lines cleanly before the well fills.',
+      tip: 'Aim for doubles and triples to build score multipliers.',
+      goalValue: 6,
+      goalUnit: 'lines',
+      fallingMode: 'standard',
+      startLevel: 3,
+    };
+  }
+  if (s === 3) {
+    return {
+      stage: 3,
+      kind: 'falling',
+      title: 'Pentomino Trial',
+      subtitle: '2D Falling · 4 & 5-Tile Mix',
+      briefing: 'Complex 5-tile pentominoes enter the bag. Clear 6 lines to unlock the 3D volume.',
+      tip: 'Leave open lanes for longer I5 and Y pentominoes.',
+      goalValue: 6,
+      goalUnit: 'lines',
+      fallingMode: 'master',
+      startLevel: 3,
+    };
+  }
+  if (s % 2 === 0) {
+    const blastIndex = Math.floor((s - 4) / 2); // 0, 1, 2...
+    const shapes: Array<'cube' | 'cylinder' | 'pyramid'> = ['cube', 'cylinder', 'pyramid'];
+    const arenaShape = shapes[blastIndex % shapes.length];
+    const goalPlanes =
+      arenaShape === 'cylinder'
+        ? Math.min(5, 2 + Math.floor(blastIndex / 2))
+        : Math.min(5, 1 + Math.floor(blastIndex / 1.5));
+
+    if (arenaShape === 'cylinder') {
+      return {
+        stage: s,
+        kind: 'blast',
+        arenaShape,
+        title: `Helix Cylinder ${Math.floor(blastIndex / 3) + 1}`,
+        subtitle: '3D Cylinder · Concentric Rings',
+        briefing: `Fit curved wedge and arc segments into 3 concentric radial rings. Complete ${goalPlanes} full 12-sector ${goalPlanes === 1 ? 'ring' : 'rings'} to blast them clear.`,
+        tip: 'Left/Right rotates around the ring; Up/Down steps inward or outward across rings.',
+        goalValue: goalPlanes,
+        goalUnit: goalPlanes === 1 ? 'ring' : 'rings',
+      };
+    }
+    if (arenaShape === 'pyramid') {
+      return {
+        stage: s,
+        kind: 'blast',
+        arenaShape,
+        title: `Stepped Pyramid ${Math.floor(blastIndex / 3) + 1}`,
+        subtitle: '3D Ziggurat · Terraced Tiers',
+        briefing: `Build across 4 tapering pyramid tiers from the 8×8 base up to the 2×2 peak. Clear ${goalPlanes} complete ${goalPlanes === 1 ? 'tier' : 'tiers'} to win.`,
+        tip: 'Use stepped corner pieces and tip bars upright to finish upper terraces cleanly.',
+        goalValue: goalPlanes,
+        goalUnit: goalPlanes === 1 ? 'tier' : 'tiers',
+      };
+    }
+    const isIntro = s === 4;
+    return {
+      stage: s,
+      kind: 'blast',
+      arenaShape: 'cube',
+      title: isIntro ? 'Dimension Shift: Blast 3D' : `Volume Blast ${blastIndex + 1}`,
+      subtitle: '3D Blast · Cube Volume',
+      briefing: isIntro
+        ? 'Step out of the flat well into the Blast cube — 8×8×8 in portrait, 12×8×8 in landscape. Drop polyominoes with gravity and fill an entire horizontal plane (64 or 96 cells) to blast it clear.'
+        : `Pack the cube volume tightly (8×8×8 portrait, 12×8×8 landscape) and clear ${goalPlanes} complete horizontal ${goalPlanes === 1 ? 'plane' : 'planes'}. Every layer above drops into place after a blast.`,
+      tip: 'Press R to spin flat, T to tip upright, and drag to orbit the camera.',
+      goalValue: goalPlanes,
+      goalUnit: goalPlanes === 1 ? 'plane' : 'planes',
+    };
+  }
+  const towerIndex = Math.floor((s - 5) / 2); // 0, 1, 2...
+  const targetMeters = Number((4.2 + towerIndex * 1.2).toFixed(1));
+  return {
+    stage: s,
+    kind: 'tower',
+    title: towerIndex === 0 ? 'First Beacon Tower' : `Skyline Spire ${towerIndex + 1}`,
+    subtitle: '3D Tower · Physics Balance',
+    briefing: `Stack real-physics blocks upward past the ${targetMeters.toFixed(1)} m beacon line and hold steady for 2 seconds.`,
+    tip: 'Place heavy Steel and Stone low for ballast; stack lighter Wood and Rubber up high.',
+    goalValue: targetMeters,
+    goalUnit: 'm',
+  };
+}
+
 export const COLS = 10;
 export const ROWS = 20;
-export const STORAGE_KEY_STATS = "tessera_gh_stats_v1";
-export const STORAGE_KEY_ACHIEVEMENTS = "tessera_gh_achievements_v1";
+
+export const STORAGE_KEY_STATS = 'tessera_gh_stats_v1';
+export const STORAGE_KEY_ACHIEVEMENTS = 'tessera_gh_achievements_v1';
+export const STORAGE_KEY_SETTINGS = 'tessera_gh_settings_v1';
+export const STORAGE_KEY_3D_RECORDS = 'tessera_gh_3d_records_v1';
 
 // 4-tile Tetrominoes
 export const TETROMINOES: PieceDef[] = [
-  { id: "T4_I", name: "I", tiles: 4, color: "#38bdf8", grad: "linear-gradient(135deg,#7dd3fc 0%,#0284c7 100%)", shape: [[0,0,0,0],[1,1,1,1],[0,0,0,0],[0,0,0,0]] },
-  { id: "T4_O", name: "O", tiles: 4, color: "#facc15", grad: "linear-gradient(135deg,#fef08a 0%,#ca8a04 100%)", shape: [[1,1],[1,1]] },
-  { id: "T4_T", name: "T", tiles: 4, color: "#a855f7", grad: "linear-gradient(135deg,#d8b4fe 0%,#7e22ce 100%)", shape: [[0,1,0],[1,1,1],[0,0,0]] },
-  { id: "T4_S", name: "S", tiles: 4, color: "#34d399", grad: "linear-gradient(135deg,#6ee7b7 0%,#059669 100%)", shape: [[0,1,1],[1,1,0],[0,0,0]] },
-  { id: "T4_Z", name: "Z", tiles: 4, color: "#fb7185", grad: "linear-gradient(135deg,#fda4af 0%,#e11d48 100%)", shape: [[1,1,0],[0,1,1],[0,0,0]] },
-  { id: "T4_J", name: "J", tiles: 4, color: "#60a5fa", grad: "linear-gradient(135deg,#93c5fd 0%,#2563eb 100%)", shape: [[1,0,0],[1,1,1],[0,0,0]] },
-  { id: "T4_L", name: "L", tiles: 4, color: "#fb923c", grad: "linear-gradient(135deg,#fdba74 0%,#ea580c 100%)", shape: [[0,0,1],[1,1,1],[0,0,0]] },
+  { id: 'T4_I', name: 'I', tiles: 4, color: '#38bdf8', grad: 'linear-gradient(135deg,#7dd3fc 0%,#0284c7 100%)', shape: [[0,0,0,0],[1,1,1,1],[0,0,0,0],[0,0,0,0]] },
+  { id: 'T4_O', name: 'O', tiles: 4, color: '#facc15', grad: 'linear-gradient(135deg,#fef08a 0%,#ca8a04 100%)', shape: [[1,1],[1,1]] },
+  { id: 'T4_T', name: 'T', tiles: 4, color: '#a855f7', grad: 'linear-gradient(135deg,#d8b4fe 0%,#7e22ce 100%)', shape: [[0,1,0],[1,1,1],[0,0,0]] },
+  { id: 'T4_S', name: 'S', tiles: 4, color: '#34d399', grad: 'linear-gradient(135deg,#6ee7b7 0%,#059669 100%)', shape: [[0,1,1],[1,1,0],[0,0,0]] },
+  { id: 'T4_Z', name: 'Z', tiles: 4, color: '#fb7185', grad: 'linear-gradient(135deg,#fda4af 0%,#e11d48 100%)', shape: [[1,1,0],[0,1,1],[0,0,0]] },
+  { id: 'T4_J', name: 'J', tiles: 4, color: '#60a5fa', grad: 'linear-gradient(135deg,#93c5fd 0%,#2563eb 100%)', shape: [[1,0,0],[1,1,1],[0,0,0]] },
+  { id: 'T4_L', name: 'L', tiles: 4, color: '#fb923c', grad: 'linear-gradient(135deg,#fdba74 0%,#ea580c 100%)', shape: [[0,0,1],[1,1,1],[0,0,0]] },
 ];
 
 // All 12 standard 5-tile Pentominoes (F, I, L, N, P, T, U, V, W, X, Y, Z)
 export const PENTOMINOES: PieceDef[] = [
-  { id: "P5_F", name: "F", tiles: 5, color: "#f472b6", grad: "linear-gradient(135deg,#f9a8d4 0%,#db2777 100%)", shape: [[0,1,1],[1,1,0],[0,1,0]] },
-  { id: "P5_I", name: "I5", tiles: 5, color: "#22d3ee", grad: "linear-gradient(135deg,#67e8f9 0%,#0891b2 100%)", shape: [[0,0,0,0,0],[0,0,0,0,0],[1,1,1,1,1],[0,0,0,0,0],[0,0,0,0,0]] },
-  { id: "P5_L", name: "L5", tiles: 5, color: "#fb923c", grad: "linear-gradient(135deg,#fed7aa 0%,#c2410c 100%)", shape: [[1,0,0,0],[1,1,1,1],[0,0,0,0],[0,0,0,0]] },
-  { id: "P5_N", name: "N", tiles: 5, color: "#4ade80", grad: "linear-gradient(135deg,#86efac 0%,#15803d 100%)", shape: [[0,1,1,1],[1,1,0,0],[0,0,0,0],[0,0,0,0]] },
-  { id: "P5_P", name: "P", tiles: 5, color: "#facc15", grad: "linear-gradient(135deg,#fef08a 0%,#a16207 100%)", shape: [[1,1,0],[1,1,0],[1,0,0]] },
-  { id: "P5_T", name: "T5", tiles: 5, color: "#c084fc", grad: "linear-gradient(135deg,#e9d5ff 0%,#6b21a8 100%)", shape: [[1,1,1],[0,1,0],[0,1,0]] },
-  { id: "P5_U", name: "U", tiles: 5, color: "#818cf8", grad: "linear-gradient(135deg,#a5b4fc 0%,#4338ca 100%)", shape: [[1,0,1],[1,1,1],[0,0,0]] },
-  { id: "P5_V", name: "V", tiles: 5, color: "#38bdf8", grad: "linear-gradient(135deg,#7dd3fc 0%,#0369a1 100%)", shape: [[1,0,0],[1,0,0],[1,1,1]] },
-  { id: "P5_W", name: "W", tiles: 5, color: "#2dd4bf", grad: "linear-gradient(135deg,#99f6e4 0%,#0f766e 100%)", shape: [[1,0,0],[1,1,0],[0,1,1]] },
-  { id: "P5_X", name: "X", tiles: 5, color: "#fb7185", grad: "linear-gradient(135deg,#fecdd3 0%,#be123c 100%)", shape: [[0,1,0],[1,1,1],[0,1,0]] },
-  { id: "P5_Y", name: "Y", tiles: 5, color: "#a3e635", grad: "linear-gradient(135deg,#d9f99d 0%,#4d7c0f 100%)", shape: [[0,1,0,0],[1,1,1,1],[0,0,0,0],[0,0,0,0]] },
-  { id: "P5_Z", name: "Z5", tiles: 5, color: "#f87171", grad: "linear-gradient(135deg,#fca5a5 0%,#b91c1c 100%)", shape: [[1,1,0],[0,1,0],[0,1,1]] },
+  { id: 'P5_F', name: 'F', tiles: 5, color: '#f472b6', grad: 'linear-gradient(135deg,#f9a8d4 0%,#db2777 100%)', shape: [[0,1,1],[1,1,0],[0,1,0]] },
+  { id: 'P5_I', name: 'I5', tiles: 5, color: '#22d3ee', grad: 'linear-gradient(135deg,#67e8f9 0%,#0891b2 100%)', shape: [[0,0,0,0,0],[0,0,0,0,0],[1,1,1,1,1],[0,0,0,0,0],[0,0,0,0,0]] },
+  { id: 'P5_L', name: 'L5', tiles: 5, color: '#fb923c', grad: 'linear-gradient(135deg,#fed7aa 0%,#c2410c 100%)', shape: [[1,0,0,0],[1,1,1,1],[0,0,0,0],[0,0,0,0]] },
+  { id: 'P5_N', name: 'N', tiles: 5, color: '#4ade80', grad: 'linear-gradient(135deg,#86efac 0%,#15803d 100%)', shape: [[0,1,1,1],[1,1,0,0],[0,0,0,0],[0,0,0,0]] },
+  { id: 'P5_P', name: 'P', tiles: 5, color: '#facc15', grad: 'linear-gradient(135deg,#fef08a 0%,#a16207 100%)', shape: [[1,1,0],[1,1,0],[1,0,0]] },
+  { id: 'P5_T', name: 'T5', tiles: 5, color: '#c084fc', grad: 'linear-gradient(135deg,#e9d5ff 0%,#6b21a8 100%)', shape: [[1,1,1],[0,1,0],[0,1,0]] },
+  { id: 'P5_U', name: 'U', tiles: 5, color: '#818cf8', grad: 'linear-gradient(135deg,#a5b4fc 0%,#4338ca 100%)', shape: [[1,0,1],[1,1,1],[0,0,0]] },
+  { id: 'P5_V', name: 'V', tiles: 5, color: '#38bdf8', grad: 'linear-gradient(135deg,#7dd3fc 0%,#0369a1 100%)', shape: [[1,0,0],[1,0,0],[1,1,1]] },
+  { id: 'P5_W', name: 'W', tiles: 5, color: '#2dd4bf', grad: 'linear-gradient(135deg,#99f6e4 0%,#0f766e 100%)', shape: [[1,0,0],[1,1,0],[0,1,1]] },
+  { id: 'P5_X', name: 'X', tiles: 5, color: '#fb7185', grad: 'linear-gradient(135deg,#fecdd3 0%,#be123c 100%)', shape: [[0,1,0],[1,1,1],[0,1,0]] },
+  { id: 'P5_Y', name: 'Y', tiles: 5, color: '#a3e635', grad: 'linear-gradient(135deg,#d9f99d 0%,#4d7c0f 100%)', shape: [[0,1,0,0],[1,1,1,1],[0,0,0,0],[0,0,0,0]] },
+  { id: 'P5_Z', name: 'Z5', tiles: 5, color: '#f87171', grad: 'linear-gradient(135deg,#fca5a5 0%,#b91c1c 100%)', shape: [[1,1,0],[0,1,0],[0,1,1]] },
 ];
 
 export const MODES: Record<ModeKey, Mode> = {
-  standard: { key: "standard", label: "Standard", subtitle: "4-Tile Tetrominoes", pool: TETROMINOES, badge: "4" },
-  expert:   { key: "expert",   label: "Expert",   subtitle: "12 Pentominoes",     pool: PENTOMINOES, badge: "5" },
-  master:   { key: "master",   label: "Master",   subtitle: "Mixed 4 & 5-Tile",   pool: [...TETROMINOES, ...PENTOMINOES], badge: "4+5" },
+  standard: { key: 'standard', label: 'Standard', subtitle: '4-Tile Tetrominoes', pool: TETROMINOES, tileLabel: '4-tile' },
+  expert:   { key: 'expert',   label: 'Expert',   subtitle: '12 Pentominoes',     pool: PENTOMINOES, tileLabel: '5-tile' },
+  master:   { key: 'master',   label: 'Master',   subtitle: 'Mixed 4 & 5-Tile',   pool: [...TETROMINOES, ...PENTOMINOES], tileLabel: '4+5' },
 };
 
-export const ACHIEVEMENTS_DEF = [
-  { id: "first_clear",     title: "First Clear",       desc: "Clear your first line." },
-  { id: "double_clear",    title: "Double",            desc: "Clear 2 lines at once." },
-  { id: "triple_clear",    title: "Triple",            desc: "Clear 3 lines at once." },
-  { id: "tessera_clear",   title: "Tessera!",          desc: "Clear 4 or more lines at once." },
-  { id: "level_5",         title: "Level 5",           desc: "Reach Level 5." },
-  { id: "pentomino_pioneer", title: "Pentomino Pioneer", desc: "Clear a line in Expert or Master mode." },
-  { id: "score_2500",      title: "High Roller",       desc: "Reach a score of 2,500." },
-  { id: "score_10000",     title: "Grandmaster",       desc: "Reach a score of 10,000." },
-];
-export const STORAGE_KEY_SETTINGS = "tessera_gh_settings_v1";
+export interface AchievementDef {
+  id: string;
+  title: string;
+  desc: string;
+  category: 'Classic' | '3D & Campaign';
+}
 
-export const emptyBoard = (): Board => Array.from({ length: ROWS }, () => Array(COLS).fill(null));
+export const ACHIEVEMENTS_DEF: AchievementDef[] = [
+  { id: 'first_clear',       title: 'First Clear',       desc: 'Clear your first horizontal line.',                category: 'Classic' },
+  { id: 'double_clear',      title: 'Double',            desc: 'Clear 2 lines at once.',                           category: 'Classic' },
+  { id: 'triple_clear',      title: 'Triple',            desc: 'Clear 3 lines at once.',                           category: 'Classic' },
+  { id: 'tessera_clear',     title: 'Tessera!',          desc: 'Clear 4 or more lines at once.',                   category: 'Classic' },
+  { id: 'level_5',           title: 'Level 5',           desc: 'Reach Level 5 in Classic play.',                   category: 'Classic' },
+  { id: 'pentomino_pioneer', title: 'Pentomino Pioneer', desc: 'Clear a line in Expert or Master mode.',           category: 'Classic' },
+  { id: 'score_2500',        title: 'High Roller',       desc: 'Reach a Classic score of 2,500.',                  category: 'Classic' },
+  { id: 'score_10000',       title: 'Grandmaster',       desc: 'Reach a Classic score of 10,000.',                 category: 'Classic' },
+  { id: 'plane_breaker',     title: 'Plane Breaker',     desc: 'Blast a full plane in Blast 3D (64 cells portrait, 96 landscape).',          category: '3D & Campaign' },
+  { id: 'skyline_builder',   title: 'Skyline Builder',   desc: 'Stabilize a 4.0 m+ tower in Tower 3D.',            category: '3D & Campaign' },
+  { id: 'dimension_shift',   title: 'Dimension Shift',   desc: 'Advance from 2D Falling into 3D Blast in Campaign.', category: '3D & Campaign' },
+  { id: 'harbor_architect',  title: 'Harbor Architect',  desc: 'Reach Stage 6 in the Tessera Campaign.',           category: '3D & Campaign' },
+];
+
+export const emptyBoard = (cols = COLS, rows = ROWS): Board =>
+  Array.from({ length: rows }, () => Array(cols).fill(null));
 
 export const shuffle = <T,>(arr: T[]): T[] => {
   const a = [...arr];
@@ -113,29 +277,33 @@ export const getBounds = (shape: number[][]) => {
   for (let r = 0; r < shape.length; r++) {
     for (let c = 0; c < shape[r].length; c++) {
       if (shape[r][c]) {
-        minR = Math.min(minR, r); maxR = Math.max(maxR, r);
-        minC = Math.min(minC, c); maxC = Math.max(maxC, c);
+        minR = Math.min(minR, r);
+        maxR = Math.max(maxR, r);
+        minC = Math.min(minC, c);
+        maxC = Math.max(maxC, c);
       }
     }
   }
   return { minR, maxR, minC, maxC };
 };
 
-export const spawnPiece = (def: PieceDef): ActivePiece => {
+export const spawnPiece = (def: PieceDef, cols = COLS): ActivePiece => {
   const shape = def.shape.map((row) => [...row]);
   const { minR } = getBounds(shape);
-  const x = Math.floor((COLS - shape[0].length) / 2);
+  const x = Math.floor((cols - shape[0].length) / 2);
   const y = -minR;
   return { def, shape, x, y };
 };
 
 export const collides = (board: Board, shape: number[][], offsetX: number, offsetY: number): boolean => {
+  const rows = board.length;
+  const cols = board[0]?.length ?? COLS;
   for (let r = 0; r < shape.length; r++) {
     for (let c = 0; c < shape[r].length; c++) {
       if (!shape[r][c]) continue;
       const nx = offsetX + c;
       const ny = offsetY + r;
-      if (nx < 0 || nx >= COLS || ny >= ROWS) return true;
+      if (nx < 0 || nx >= cols || ny >= rows) return true;
       if (ny >= 0 && board[ny][nx]) return true;
     }
   }
@@ -155,13 +323,11 @@ export const getDropInterval = (level: number): number => {
   return Math.max(75, Math.round(920 * Math.pow(0.84, level - 1)));
 };
 
-
 export const SCORE_TABLE = [0, 100, 300, 500, 800, 1200];
 
 export const scoreForLines = (count: number, level: number): number =>
   (SCORE_TABLE[count] || 1200) * level;
 
-/** Draw the next piece from the bag, refilling from the pool when low. */
 export const pullFromBag = (
   bag: PieceDef[],
   pool: PieceDef[],
@@ -172,18 +338,68 @@ export const pullFromBag = (
   return { def, bag: rest };
 };
 
-/** Rows that are completely filled. */
 export const fullRows = (board: Board): number[] => {
   const rows: number[] = [];
-  for (let r = 0; r < ROWS; r++) {
+  for (let r = 0; r < board.length; r++) {
     if (board[r].every((cell) => cell !== null)) rows.push(r);
   }
   return rows;
 };
 
-/** Remove the given rows and pad the top with empty rows. */
 export const clearRows = (board: Board, rows: number[]): Board => {
+  const totalRows = board.length;
+  const totalCols = board[0]?.length ?? COLS;
   const filtered = board.filter((_, idx) => !rows.includes(idx));
-  while (filtered.length < ROWS) filtered.unshift(Array(COLS).fill(null));
+  while (filtered.length < totalRows) filtered.unshift(Array(totalCols).fill(null));
   return filtered;
+};
+
+/**
+ * Resize an existing board cleanly across orientation/viewport changes:
+ * horizontally centers existing columns and anchors rows at the bottom so
+ * stacked blocks stay grounded on the floor.
+ */
+export const resizeBoard = (
+  board: Board,
+  newCols: number,
+  newRows: number,
+): { board: Board; dx: number; dy: number } => {
+  const oldRows = board.length;
+  const oldCols = board[0]?.length ?? COLS;
+  if (oldRows === newRows && oldCols === newCols) {
+    return { board, dx: 0, dy: 0 };
+  }
+  const dx = Math.floor((newCols - oldCols) / 2);
+  const dy = newRows - oldRows;
+  const next = emptyBoard(newCols, newRows);
+
+  for (let r = 0; r < oldRows; r++) {
+    const nr = r + dy;
+    if (nr < 0 || nr >= newRows) continue;
+    for (let c = 0; c < oldCols; c++) {
+      const nc = c + dx;
+      if (nc < 0 || nc >= newCols) continue;
+      next[nr][nc] = board[r][c];
+    }
+  }
+  return { board: next, dx, dy };
+};
+
+/**
+ * Compute ideal square-cell grid dimensions for the available center stage.
+ * Portrait keeps classic 10×20; landscape expands columns to fill the space.
+ */
+export const computeGridDimensions = (
+  containerW: number,
+  containerH: number,
+  isLandscape: boolean,
+  isCompactHeight: boolean,
+): { cols: number; rows: number } => {
+  if (!isLandscape || containerW <= 0 || containerH <= 0) {
+    return { cols: COLS, rows: ROWS };
+  }
+  const rows = isCompactHeight ? 14 : 20;
+  const aspect = Math.max(containerW - 8, 1) / Math.max(containerH - 8, 1);
+  const cols = Math.max(COLS, Math.min(36, Math.round(aspect * rows)));
+  return { cols, rows };
 };

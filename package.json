@@ -4,13 +4,14 @@
     "@tailwindcss/vite": "^4.3.3",
     "@tauri-apps/api": "^2.13.0",
     "@vitejs/plugin-react": "^6.1.1",
+    "lucide-react": "^0.546.0",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
     "sql.js": "^1.17.0",
     "three": "^0.188.0",
     "vite": "^8.3.0"
   },
-  "description": "Tessera — Grey Harbor falling-block puzzle; base for the Blast playground extension. No ads, no accounts, no tracking.",
+  "description": "Tessera \u2014 Grey Harbor falling-block puzzle with Campaign and the Geo 3D sandbox (Blast/Tower/playground). No ads, no accounts, no tracking.",
   "devDependencies": {
     "@tauri-apps/cli": "^2.13.1",
     "@types/node": "^22.14.0",

@@ -23,21 +23,32 @@ export class Quality {
     private renderer: THREE.WebGLRenderer,
     private setBloom: (strength: number) => void,
     private scene: THREE.Scene,
+    private options: {
+      /** Scene's designed bloom strength; tiers scale it (low = 0). */
+      baseBloom?: number;
+      /** Software WebGL (SwiftShader/llvmpipe): pin to low, never climb. */
+      forceLow?: boolean;
+      /** Re-apply the container size after a pixel-ratio change. The
+       *  pipeline owns sizing; Quality must not assume the full window
+       *  (Geo mounts inside rails, not full-screen). */
+      applySize?: () => void;
+    } = {},
   ) {
     const mobile = /Android|iPhone|iPad/i.test(navigator.userAgent);
     const cores = navigator.hardwareConcurrency ?? 4;
-    this.tier = mobile ? "high" : cores >= 8 ? "ultra" : "high";
+    this.tier = options.forceLow ? "low" : mobile ? "high" : cores >= 8 ? "ultra" : "high";
     this.apply();
   }
 
   private apply(): void {
     const dpr = devicePixelRatio || 1;
+    const baseBloom = this.options.baseBloom ?? 0.45;
     if (this.tier === "ultra") {
       this.renderer.setPixelRatio(Math.min(dpr, 2));
-      this.setBloom(0.45);
+      this.setBloom(baseBloom);
     } else if (this.tier === "high") {
       this.renderer.setPixelRatio(Math.min(dpr, 1.5));
-      this.setBloom(0.4);
+      this.setBloom(baseBloom * 0.9);
     } else {
       this.renderer.setPixelRatio(1);
       this.setBloom(0);
@@ -63,7 +74,7 @@ export class Quality {
         }
       });
     }
-    this.renderer.setSize(innerWidth, innerHeight);
+    this.options.applySize?.();
   }
 
   /** Call once per frame. Steps tier based on sustained FPS. */
@@ -79,7 +90,7 @@ export class Quality {
       this.tier = this.tier === "ultra" ? "high" : "low";
       this.goodWindows = 0;
       this.apply();
-    } else if (fps > 58 && this.tier !== "ultra") {
+    } else if (fps > 58 && this.tier !== "ultra" && !this.options.forceLow) {
       // Only climb back after two strong windows — no oscillation.
       if (++this.goodWindows >= 2) {
         this.tier = this.tier === "low" ? "high" : "ultra";

@@ -2,7 +2,7 @@
    Cache-first for same-origin GETs; app shell, JS/CSS bundles, the sql.js
    WASM, and icons are cached on first load and served offline after.
    Bump CACHE_VERSION when the shell contract changes. */
-const CACHE_VERSION = 'tessera-v2';
+const CACHE_VERSION = 'tessera-v3';
 const CORE = [
   './',
   './index.html',
@@ -11,6 +11,14 @@ const CORE = [
   './pwa-192x192.png',
   './pwa-512x512.png',
   './favicon.ico',
+  // Self-hosted fonts (SIL OFL 1.1, see fonts/OFL-*.txt)
+  './fonts/fonts.css',
+  './fonts/bricolage-grotesque-latin.woff2',
+  './fonts/bricolage-grotesque-latin-ext.woff2',
+  './fonts/plus-jakarta-sans-latin.woff2',
+  './fonts/plus-jakarta-sans-latin-ext.woff2',
+  './fonts/jetbrains-mono-latin.woff2',
+  './fonts/jetbrains-mono-latin-ext.woff2',
   // Geo sandbox assets (textures + HDRI, CC0 — see textures/CREDITS.md)
   './env/harbor_sky_1k.hdr',
   './textures/wood_diff.jpg',

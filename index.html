@@ -4,11 +4,19 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Tessera — Grey Harbor</title>
-  <meta name="description" content="Tessera — a Grey Harbor falling-block puzzle. Tetrominoes, pentominoes, and the road to the Blast playground. No ads, no accounts, no tracking." />
-  <meta name="theme-color" content="#0b0f17" />
+  <meta name="description" content="Tessera — Grey Harbor falling-block puzzle with Campaign and the Geo 3D sandbox: Blast plane-clearing, Tower physics stacking, and a playground. No ads, no accounts, no tracking." />
+  <meta property="og:title" content="Tessera — Grey Harbor" />
+  <meta property="og:description" content="Falling-block puzzle with tetrominoes and pentominoes, a 2D-to-3D Campaign, and the Geo sandbox (Blast, Tower, playground)." />
+  <meta property="og:type" content="website" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="theme-color" content="#0a0e17" />
   <link rel="icon" href="./favicon.ico" sizes="any" />
   <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
   <link rel="manifest" href="./manifest.webmanifest" />
+  <!-- Self-hosted fonts (SIL OFL 1.1; licenses in ./fonts/OFL-*.txt).
+       Relative paths: same dist works at root, subpath, and in Tauri.
+       Precached by sw.js; zero external runtime references. -->
+  <link rel="stylesheet" href="./fonts/fonts.css" />
 </head>
 <body>
   <div id="root"></div>

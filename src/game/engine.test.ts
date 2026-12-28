@@ -123,3 +123,92 @@ describe('row clears', () => {
     expect(fullRows(cleared)).toEqual([]);
   });
 });
+
+import {
+  resizeBoard,
+  computeGridDimensions,
+  getCampaignStage,
+  STORAGE_KEY_3D_RECORDS,
+  DEFAULT_3D_RECORDS,
+} from './engine';
+import { blastCubeDimensions } from '../geo/host';
+
+describe('landscape board fill (2026-12-28 merge)', () => {
+  it('portrait keeps the classic 10x20 well', () => {
+    expect(computeGridDimensions(390, 700, false, false)).toEqual({ cols: 10, rows: 20 });
+    expect(computeGridDimensions(0, 0, true, false)).toEqual({ cols: 10, rows: 20 });
+  });
+  it('landscape fills width: 14 rows compact-height, 20 otherwise, max 36 cols', () => {
+    const phone = computeGridDimensions(560, 330, true, true);
+    expect(phone.rows).toBe(14);
+    expect(phone.cols).toBeGreaterThan(10);
+    expect(phone.cols).toBeLessThanOrEqual(36);
+    const desktop = computeGridDimensions(1050, 820, true, false);
+    expect(desktop.rows).toBe(20);
+    expect(desktop.cols).toBeGreaterThan(10);
+    expect(desktop.cols).toBeLessThanOrEqual(36);
+    // Absurdly wide stage clamps at 36, never unbounded.
+    expect(computeGridDimensions(10000, 400, true, true).cols).toBe(36);
+    // Narrow landscape never shrinks below the classic 10.
+    expect(computeGridDimensions(200, 400, true, false).cols).toBe(10);
+  });
+  it('resizeBoard re-centers columns and anchors rows at the floor', () => {
+    const board = emptyBoard(10, 20);
+    board[19][0] = { grad: 'g', color: '#fff' };
+    board[19][9] = { grad: 'g', color: '#fff' };
+    const grown = resizeBoard(board, 20, 14);
+    expect(grown.dx).toBe(5);
+    expect(grown.dy).toBe(-6);
+    expect(grown.board).toHaveLength(14);
+    expect(grown.board[13][5]?.grad).toBe('g');
+    expect(grown.board[13][14]?.grad).toBe('g');
+    const back = resizeBoard(grown.board, 10, 20);
+    expect(back.board[19][0]?.grad).toBe('g');
+    expect(back.board[19][9]?.grad).toBe('g');
+    // Same size is a no-op.
+    expect(resizeBoard(board, 10, 20).dx).toBe(0);
+  });
+});
+
+describe('campaign stages (2026-12-28 merge)', () => {
+  it('stages 1-3 are falling, 4 is Blast cube, 5 is Tower', () => {
+    expect(getCampaignStage(1).kind).toBe('falling');
+    expect(getCampaignStage(3).kind).toBe('falling');
+    const s4 = getCampaignStage(4);
+    expect(s4.kind).toBe('blast');
+    expect(s4.arenaShape).toBe('cube');
+    expect(getCampaignStage(5).kind).toBe('tower');
+    expect(getCampaignStage(5).goalValue).toBe(4.2);
+  });
+  it('later Blast stages rotate cube/cylinder/pyramid; Tower targets rise', () => {
+    expect(getCampaignStage(6).arenaShape).toBe('cylinder');
+    expect(getCampaignStage(8).arenaShape).toBe('pyramid');
+    expect(getCampaignStage(10).arenaShape).toBe('cube');
+    expect(getCampaignStage(7).goalValue).toBeGreaterThan(getCampaignStage(5).goalValue);
+    // Stage numbers clamp at 1.
+    expect(getCampaignStage(0).stage).toBe(1);
+  });
+  it('3D records key/defaults are the Tessera_2 ones', () => {
+    expect(STORAGE_KEY_3D_RECORDS).toBe('tessera_gh_3d_records_v1');
+    expect(DEFAULT_3D_RECORDS.campaignHighestStage).toBe(1);
+  });
+});
+
+describe('Blast cube dimensions by orientation (Chip, 2026-12-28)', () => {
+  it('portrait is 8x8x8 with 64-cell planes', () => {
+    expect(blastCubeDimensions(false)).toEqual({
+      width: 8,
+      depth: 8,
+      layers: 8,
+      planeCells: 64,
+    });
+  });
+  it('landscape is 12x8x8 with 96-cell planes', () => {
+    expect(blastCubeDimensions(true)).toEqual({
+      width: 12,
+      depth: 8,
+      layers: 8,
+      planeCells: 96,
+    });
+  });
+});

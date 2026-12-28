@@ -1,166 +1,230 @@
-import * as THREE from "three";
-import type { GeoHost } from "../host";
-import RAPIER from "@dimforge/rapier3d-compat";
-import { CameraRig } from "../core/cameraRig";
-import { Quality } from "../core/quality";
-import { Blocks, type MaterialName } from "../systems/blocks";
-import { RGBELoader } from "three/examples/jsm/loaders/RGBELoader.js";
-import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
-import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
-import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
-import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
+import * as THREE from 'three';
+import RAPIER from '@dimforge/rapier3d-compat';
+import type { BlockKind, GeoScene, InteractionMode, MaterialName, TowerSnapshot } from '../host';
+import { CameraRig } from '../core/cameraRig';
+import { PinchTracker } from '../core/pinch';
+import {
+  createRenderPipeline,
+  pointerToNdc,
+  scheduleNextFrame,
+  type RenderPipeline,
+} from '../core/sceneSetup';
+import { Blocks, createBlockPreviewGeometry } from '../systems/blocks';
+import { MATERIAL_META } from '../systems/textures';
+import { SFX } from '../../game/sound';
 
 /**
- * TOWER level — build upward, height is the score (docs/TOWER-DESIGN.md).
- * A level type inside Blast's endless progression: Blast, Tower, repeat
- * harder. Reach the target height and hold it stable to advance.
+ * TOWER 3D — Locked design:
+ * Stack real-physics blocks upward. Height is the score (live emerald line
+ * vs glowing amber target line). Material density is strategy: Steel & Stone
+ * anchor the base, Wood & Rubber climb high. Hold steady above target for 2s.
  */
 
-type Shape = "box" | "plank" | "beam" | "cylinder" | "wedge" | "lpiece";
-const SHAPES: Shape[] = ["box", "plank", "beam", "cylinder", "wedge", "lpiece"];
-const MATERIALS: MaterialName[] = ["wood", "stone", "steel", "rubber", "energy"];
+const SHAPES: BlockKind[] = ['box', 'plank', 'beam', 'cylinder', 'lpiece'];
+const SHAPE_LABELS: Record<BlockKind, string> = {
+  box: 'Cube',
+  plank: 'Plank',
+  beam: 'Beam',
+  cylinder: 'Pillar',
+  lpiece: 'L-Piece',
+  sphere: 'Sphere',
+  wedge: 'Wedge',
+};
+const MATERIALS: MaterialName[] = ['wood', 'stone', 'steel', 'rubber'];
 
-export class Tower {
-  private renderer: THREE.WebGLRenderer;
+interface TowerTrayPiece {
+  shape: BlockKind;
+  material: MaterialName;
+}
+
+export interface TowerCallbacks {
+  onSnapshot: (snap: TowerSnapshot) => void;
+  onWin?: (height: number) => void;
+  onBestHeight?: (height: number) => void;
+}
+
+const _ndc = new THREE.Vector2();
+const _hit = new THREE.Vector3();
+const _groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+
+export class TowerScene implements GeoScene {
+  private pipeline: RenderPipeline;
   private scene = new THREE.Scene();
   private rig: CameraRig;
-  private composer: EffectComposer;
-  private bloom: UnrealBloomPass;
-  private quality: Quality;
   private world: RAPIER.World;
   private blocks: Blocks;
-  private hud: HTMLElement;
-  private clock = new THREE.Clock();
-  private level: number;
+  private tray: TowerTrayPiece[] = [];
+  private selected = 0;
+  private hover = new THREE.Vector3(0, 0, 0);
+  private ghost: THREE.Mesh;
+  private dropGuide: THREE.Line;
+  private heightLine: THREE.Line;
+  private targetLine: THREE.Line;
   private target: number;
   private best = 0;
   private holdTime = 0;
   private won = false;
-  private tray: { shape: Shape; material: MaterialName }[] = [];
-  private selected = 0;
-  private heightLine: THREE.Line;
-  private targetLine: THREE.Line;
-  private orbiting = false;
+  private baseHalf: number;
+  private clock = new THREE.Clock();
+  private interactionMode: InteractionMode = 'orbit';
+  private dragMode: 'none' | 'piece' | 'orbit' = 'none';
   private lastX = 0;
   private lastY = 0;
+  private aimVelX = 0;
+  private aimVelY = 0;
+  private pieceQuat = new THREE.Quaternion();
+  private pinch = new PinchTracker();
   private raycaster = new THREE.Raycaster();
-  private hover = new THREE.Vector3();
-  private ghost: THREE.Mesh;
-
-  private host: GeoHost;
   private abort = new AbortController();
-  private raf = 0;
+  private resizeObserver: ResizeObserver;
+  private loopId = 0;
+  private loopIsTimeout = false;
   private disposed = false;
+  private lastEmitTime = 0;
 
-  private constructor(world: RAPIER.World, level: number, host: GeoHost) {
-    this.host = host;
+  private constructor(
+    private container: HTMLElement,
+    world: RAPIER.World,
+    targetMeters: number,
+    baseSize: number,
+    private callbacks: TowerCallbacks,
+  ) {
     this.world = world;
-    this.level = level;
-    const cycle = Math.max(1, Math.ceil((level - 5) / 2));
-    this.target = 3 + cycle * 1.2; // gentle first tower, escalates per cycle
-    this.renderer = new THREE.WebGLRenderer({ antialias: true });
-    this.renderer.setSize(innerWidth, innerHeight);
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.05;
-    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.host.container.appendChild(this.renderer.domElement);
-    this.hud = this.host.hud;
-    this.rig = new CameraRig(innerWidth / innerHeight);
-    this.rig.target.set(0, 3, 0);
-    this.rig.dist = 18;
-    this.rig.pitch = 0.55;
-    this.rig.update();
+    this.target = Math.max(3.0, targetMeters);
+    this.baseHalf = Math.max(2.4, baseSize / 2);
 
-    this.scene.background = new THREE.Color(0x04060b);
-    this.scene.fog = new THREE.Fog(0x04060b, 34, 70);
-    new RGBELoader().load("env/harbor_sky_1k.hdr", (tex) => {
-      tex.mapping = THREE.EquirectangularReflectionMapping;
-      const pmrem = new THREE.PMREMGenerator(this.renderer);
-      this.scene.environment = pmrem.fromEquirectangular(tex).texture;
-      pmrem.dispose();
+    const w = Math.max(container.clientWidth, 1);
+    const h = Math.max(container.clientHeight, 1);
+
+    this.rig = new CameraRig(w / h);
+    this.rig.setDefaults(0.62, 0.36, 15.5, Math.min(this.target * 0.52, 4.2));
+
+    this.scene.background = new THREE.Color(0x070b14);
+    this.scene.fog = new THREE.Fog(0x070b14, 28, 65);
+
+    this.pipeline = createRenderPipeline(container, this.scene, this.rig.camera, {
+      bloomStrength: 0.4,
+      bloomRadius: 0.42,
+      bloomThreshold: 0.84,
+      exposure: 1.06,
     });
-    this.scene.add(new THREE.HemisphereLight(0x8ca6cc, 0x1a2433, 0.85));
-    const sun = new THREE.DirectionalLight(0xfff2dd, 1.6);
-    sun.position.set(-12, 22, 8);
-    sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
-    Object.assign(sun.shadow.camera, { left: -12, right: 12, top: 16, bottom: -6 });
-    sun.shadow.bias = -0.0004;
-    sun.shadow.normalBias = 0.02;
-    this.scene.add(sun);
-    const accents = [
-      new THREE.PointLight(0xffb36b, 60, 44, 1.8),
-      new THREE.PointLight(0x4db8ff, 45, 44, 1.8),
-    ];
-    accents[0].position.set(9, 11, 7);
-    accents[1].position.set(-10, 8, -8);
-    accents.forEach((l) => this.scene.add(l));
 
-    // Base platform shrinks as levels climb.
-    const baseSize = Math.max(5, 9 - cycle * 0.5);
+    this.scene.add(new THREE.HemisphereLight(0x94b8e6, 0x162032, 0.95));
+    const sun = new THREE.DirectionalLight(0xfff1dc, 2.1);
+    sun.position.set(-10, 18, 9);
+    sun.castShadow = !this.pipeline.isSoftwareGl;
+    sun.shadow.mapSize.set(1024, 1024);
+    sun.shadow.bias = -0.0005;
+    sun.shadow.normalBias = 0.02;
+    Object.assign(sun.shadow.camera, { left: -9, right: 9, top: 14, bottom: -4 });
+    this.scene.add(sun);
+
+    const rimWarm = new THREE.PointLight(0xffb464, 28, 30, 1.8);
+    rimWarm.position.set(8, 10, 7);
+    const rimCool = new THREE.PointLight(0x38bdf8, 24, 30, 1.8);
+    rimCool.position.set(-8, 7, -8);
+    this.scene.add(rimWarm, rimCool);
+
+    // Base plinth
+    const fullBase = this.baseHalf * 2;
     const base = new THREE.Mesh(
-      new THREE.BoxGeometry(baseSize, 0.4, baseSize),
+      new THREE.BoxGeometry(fullBase, 0.42, fullBase),
       new THREE.MeshPhysicalMaterial({
-        color: 0x0a0e16, roughness: 0.22, metalness: 0.65,
-        clearcoat: 0.6, envMapIntensity: 1.2,
+        color: 0x0e1624,
+        roughness: 0.26,
+        metalness: 0.62,
+        clearcoat: 0.5,
+        envMapIntensity: 1.15,
       }),
     );
-    base.position.y = -0.2;
+    base.position.y = -0.21;
     base.receiveShadow = true;
     this.scene.add(base);
+
+    const grid = new THREE.GridHelper(fullBase, Math.round(fullBase), 0x38bdf8, 0x223249);
+    grid.position.y = 0.02;
+    this.scene.add(grid);
+
     world.createCollider(
-      RAPIER.ColliderDesc.cuboid(baseSize / 2, 0.2, baseSize / 2)
-        .setTranslation(0, -0.2, 0).setFriction(0.9),
+      RAPIER.ColliderDesc.cuboid(this.baseHalf, 0.21, this.baseHalf)
+        .setTranslation(0, -0.21, 0)
+        .setFriction(0.92),
     );
-    // Safety floor far below so fallen blocks land somewhere.
+    // Catch floor below
     world.createCollider(
       RAPIER.ColliderDesc.cuboid(40, 0.5, 40).setTranslation(0, -6.5, 0),
     );
 
     this.blocks = new Blocks(this.scene, world);
 
-    const lineMat = (color: number) =>
-      new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.9 });
-    const lineGeo = () =>
+    // Height & Target marker rings (square outline around base footprint)
+    const ringGeo = (half: number) =>
       new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(-baseSize / 2 - 1, 0, 0),
-        new THREE.Vector3(baseSize / 2 + 1, 0, 0),
+        new THREE.Vector3(-half, 0, -half),
+        new THREE.Vector3(half, 0, -half),
+        new THREE.Vector3(half, 0, half),
+        new THREE.Vector3(-half, 0, half),
+        new THREE.Vector3(-half, 0, -half),
       ]);
-    this.heightLine = new THREE.Line(lineGeo(), lineMat(0x00ffa3));
-    this.targetLine = new THREE.Line(lineGeo(), lineMat(0xff2bd6));
+
+    this.heightLine = new THREE.Line(
+      ringGeo(this.baseHalf + 0.35),
+      new THREE.LineBasicMaterial({ color: 0x34d399, transparent: true, opacity: 0.85 }),
+    );
+    this.targetLine = new THREE.Line(
+      ringGeo(this.baseHalf + 0.55),
+      new THREE.LineBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.95 }),
+    );
     this.targetLine.position.y = this.target;
     this.scene.add(this.heightLine, this.targetLine);
 
+    // Ghost preview mesh (updates geometry when selected piece changes)
     this.ghost = new THREE.Mesh(
-      new THREE.BoxGeometry(1, 1, 1),
+      createBlockPreviewGeometry('box', 1.0),
       new THREE.MeshStandardMaterial({
-        color: 0x34d399, transparent: true, opacity: 0.35,
-        emissive: 0x34d399, emissiveIntensity: 0.6, depthWrite: false,
+        color: 0x38bdf8,
+        emissive: 0x38bdf8,
+        emissiveIntensity: 0.45,
+        transparent: true,
+        opacity: 0.38,
+        depthWrite: false,
       }),
     );
     this.scene.add(this.ghost);
 
-    this.composer = new EffectComposer(this.renderer);
-    this.composer.addPass(new RenderPass(this.scene, this.rig.camera));
-    this.bloom = new UnrealBloomPass(
-      new THREE.Vector2(innerWidth, innerHeight), 0.45, 0.4, 0.85);
-    this.composer.addPass(this.bloom);
-    this.composer.addPass(new OutputPass());
-    this.quality = new Quality(this.renderer, (v) => {
-      this.bloom.strength = v;
-    }, this.scene);
+    // Subtle vertical plumb-line drop guide from ghost down to plinth
+    this.dropGuide = new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(0, 0, 0),
+        new THREE.Vector3(0, 3, 0),
+      ]),
+      new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.45 }),
+    );
+    this.scene.add(this.dropGuide);
 
     this.dealTray();
+    this.syncGhostShape();
+    this.emitSnapshot(0, true);
+
     this.bindInput();
-    this.updateHud(0);
+    this.resizeObserver = new ResizeObserver(() => this.handleResize());
+    this.resizeObserver.observe(this.container);
   }
 
-  static async create(host: GeoHost, level: number): Promise<Tower> {
+  static async create(
+    container: HTMLElement,
+    targetMeters: number,
+    baseSize: number,
+    callbacks: TowerCallbacks,
+  ): Promise<TowerScene> {
     await RAPIER.init();
-    return new Tower(new RAPIER.World({ x: 0, y: -9.81, z: 0 }), level, host);
+    return new TowerScene(
+      container,
+      new RAPIER.World({ x: 0, y: -9.81, z: 0 }),
+      targetMeters,
+      baseSize,
+      callbacks,
+    );
   }
 
   private dealTray(): void {
@@ -171,155 +235,480 @@ export class Tower {
     this.selected = 0;
   }
 
+  private syncGhostShape(): void {
+    const piece = this.tray[this.selected];
+    if (!piece) return;
+    this.ghost.geometry.dispose();
+    this.ghost.geometry = createBlockPreviewGeometry(piece.shape, 1.0);
+    const tint = MATERIAL_META[piece.material].swatch;
+    const mat = this.ghost.material as THREE.MeshStandardMaterial;
+    mat.color.set(tint);
+    mat.emissive.set(tint);
+  }
+
   private towerHeight(): number {
     let top = 0;
+    const bound = this.baseHalf + 1.5;
     for (const b of this.blocks.list) {
       const p = b.body.translation();
-      if (Math.abs(p.x) < 6 && Math.abs(p.z) < 6 && p.y > 0) {
-        top = Math.max(top, p.y + 0.5);
+      if (Math.abs(p.x) < bound && Math.abs(p.z) < bound && p.y > 0) {
+        const halfH = b.kind === 'beam' ? 1.3 : b.kind === 'plank' ? 0.14 : 0.55;
+        top = Math.max(top, p.y + halfH);
       }
     }
     return top;
   }
 
-  private updateHud(height: number): void {
-    const trayText = this.tray
-      .map((t, i) => `${i === this.selected ? "▶" : " "}${t.material} ${t.shape}`)
-      .join(" &nbsp; ");
-    this.hud.innerHTML = this.won
-      ? `LEVEL ${this.level} — TOWER COMPLETE<br>Height ${height.toFixed(1)} m` +
-        `<br><span>Press Next Level, keeper.</span>`
-      : `LEVEL ${this.level} — TOWER<br>Height ${height.toFixed(1)} / ${this.target.toFixed(1)} m` +
-        ` &nbsp; Best ${this.best.toFixed(1)} m<br><span>${trayText}` +
-        `<br>drag orbit · Q/E turn · WASD/arrows aim · Space/click drop · 1/2/3 piece · wheel zoom</span>`;
+  public selectTray(index: number): void {
+    if (this.won || index < 0 || index >= this.tray.length) return;
+    this.selected = index;
+    SFX.uiClick();
+    this.syncGhostShape();
+    this.emitSnapshot(this.towerHeight(), true);
   }
 
-  private drop(): void {
+  public dropPiece(): void {
     if (this.won) return;
     const piece = this.tray[this.selected];
-    const height = Math.max(this.towerHeight(), 1);
+    if (!piece) return;
+    const height = Math.max(this.towerHeight(), 0.8);
     this.blocks.spawn(
       piece.shape,
-      new THREE.Vector3(this.hover.x, height + 2.2, this.hover.z),
+      new THREE.Vector3(this.hover.x, height + 2.1, this.hover.z),
       piece.material,
+      1.0,
+      true,
+      this.pieceQuat,
     );
+    SFX.towerDrop();
     this.tray.splice(this.selected, 1);
     if (this.tray.length === 0) this.dealTray();
     this.selected = Math.min(this.selected, this.tray.length - 1);
+    this.hover.set(0, 0, 0);
+    this.pieceQuat.identity();
+    this.ghost.quaternion.identity();
+    this.syncGhostShape();
+    this.emitSnapshot(this.towerHeight(), true);
+  }
+
+  public rotateYaw(dir: 1 | -1 = 1): void {
+    if (this.won) return;
+    const q = new THREE.Quaternion().setFromAxisAngle(
+      new THREE.Vector3(0, 1, 0),
+      (Math.PI / 2) * dir,
+    );
+    this.pieceQuat.premultiply(q).normalize();
+    this.ghost.quaternion.copy(this.pieceQuat);
+    SFX.rotate3d();
+  }
+
+  public tipPitch(dir: 1 | -1 = 1): void {
+    if (this.won) return;
+
+    const forward = new THREE.Vector3();
+    this.rig.camera.getWorldDirection(forward);
+    forward.y = 0;
+    if (forward.lengthSq() < 1e-5) forward.set(0, 0, -1);
+    forward.normalize();
+    const right = new THREE.Vector3().crossVectors(forward, THREE.Object3D.DEFAULT_UP).normalize();
+
+    let primaryAxis =
+      Math.abs(right.x) >= Math.abs(right.z)
+        ? new THREE.Vector3(right.x >= 0 ? 1 : -1, 0, 0)
+        : new THREE.Vector3(0, 0, right.z >= 0 ? 1 : -1);
+
+    // If the block is elongated horizontally along the candidate tip axis
+    // (for example, a Plank pointing left-to-right), switch to the perpendicular
+    // horizontal axis so Tip stands it upright on the very first tap.
+    this.ghost.geometry.computeBoundingBox();
+    const bb = this.ghost.geometry.boundingBox;
+    if (bb) {
+      const size = new THREE.Vector3();
+      bb.getSize(size);
+      const axisX = new THREE.Vector3(size.x, 0, 0).applyQuaternion(this.pieceQuat);
+      const axisY = new THREE.Vector3(0, size.y, 0).applyQuaternion(this.pieceQuat);
+      const axisZ = new THREE.Vector3(0, 0, size.z).applyQuaternion(this.pieceQuat);
+      const wx = Math.abs(axisX.x) + Math.abs(axisY.x) + Math.abs(axisZ.x);
+      const wz = Math.abs(axisX.z) + Math.abs(axisY.z) + Math.abs(axisZ.z);
+      const elongatedAlongX = wx > wz * 1.25;
+      const elongatedAlongZ = wz > wx * 1.25;
+      if (
+        (elongatedAlongX && Math.abs(primaryAxis.x) > 0.5) ||
+        (elongatedAlongZ && Math.abs(primaryAxis.z) > 0.5)
+      ) {
+        primaryAxis =
+          Math.abs(primaryAxis.x) > 0.5
+            ? new THREE.Vector3(0, 0, forward.z >= 0 ? 1 : -1)
+            : new THREE.Vector3(forward.x >= 0 ? 1 : -1, 0, 0);
+      }
+    }
+
+    const q = new THREE.Quaternion().setFromAxisAngle(primaryAxis, (Math.PI / 2) * dir);
+    this.pieceQuat.premultiply(q).normalize();
+    this.ghost.quaternion.copy(this.pieceQuat);
+    SFX.tip3d();
+  }
+
+  public nudgeCameraRelative(screenRight: number, screenUp: number): void {
+    const aimLimit = Math.max(1.8, this.baseHalf - 0.35);
+    const forward = new THREE.Vector3();
+    this.rig.camera.getWorldDirection(forward);
+    forward.y = 0;
+    if (forward.lengthSq() < 1e-5) forward.set(0, 0, -1);
+    forward.normalize();
+    const right = new THREE.Vector3().crossVectors(forward, THREE.Object3D.DEFAULT_UP).normalize();
+    const step = 0.5;
+    this.hover.x = THREE.MathUtils.clamp(
+      this.hover.x + (right.x * screenRight + forward.x * screenUp) * step,
+      -aimLimit,
+      aimLimit,
+    );
+    this.hover.z = THREE.MathUtils.clamp(
+      this.hover.z + (right.z * screenRight + forward.z * screenUp) * step,
+      -aimLimit,
+      aimLimit,
+    );
+  }
+
+  public resetCamera(): void {
+    this.rig.reset();
+  }
+
+  public toggleTopView(): boolean {
+    return this.rig.toggleTopView();
+  }
+
+  public setViewPreset(preset: 'top' | 'side' | 'iso'): void {
+    if (preset === 'top') {
+      this.rig.targetPitch = 1.34;
+      this.rig.targetYaw = 0;
+      this.rig.targetDist = 16.5;
+    } else if (preset === 'side') {
+      this.rig.targetPitch = 0.22;
+      this.rig.targetDist = 15.2;
+    } else {
+      this.rig.reset();
+    }
+  }
+
+  public orbitCamera(dx: number, dy = 0): void {
+    this.rig.orbit(dx, dy);
+  }
+
+  public snapCameraYaw(rad: number): void {
+    this.rig.snapYaw(rad);
+  }
+
+  public stepCameraYaw(deltaRad: number): void {
+    this.rig.stepYaw(deltaRad);
+  }
+
+  public getCameraYawDegrees(): number {
+    return this.rig.getYawDegrees();
+  }
+
+  public setOrbitVelocity(vx: number, vy: number): void {
+    this.rig.setOrbitVelocity(vx, vy);
+  }
+
+  public setAimVelocity(vx: number, vy: number): void {
+    this.aimVelX = THREE.MathUtils.clamp(vx, -1, 1);
+    this.aimVelY = THREE.MathUtils.clamp(vy, -1, 1);
+  }
+
+  public setInteractionMode(mode: InteractionMode): void {
+    this.interactionMode = mode;
+    this.dragMode = 'none';
+  }
+
+  private emitSnapshot(height: number, force = false): void {
+    const now = performance.now();
+    if (!force && now - this.lastEmitTime < 100) return;
+    this.lastEmitTime = now;
+    this.callbacks.onSnapshot({
+      height,
+      target: this.target,
+      best: this.best,
+      holdProgress: Math.min(1, this.holdTime / 2.0),
+      tray: this.tray.map((t) => ({
+        shape: t.shape,
+        shapeLabel: SHAPE_LABELS[t.shape],
+        material: t.material,
+        densityHint: MATERIAL_META[t.material].densityHint,
+      })),
+      selected: this.selected,
+      won: this.won,
+    });
+  }
+
+  private updateAimFromPointer(e: { clientX: number; clientY: number }): void {
+    const el = this.pipeline.renderer.domElement;
+    const aimLimit = Math.max(1.8, this.baseHalf - 0.35);
+    this.raycaster.setFromCamera(pointerToNdc(e, el, _ndc), this.rig.camera);
+    if (this.raycaster.ray.intersectPlane(_groundPlane, _hit)) {
+      this.hover.set(
+        THREE.MathUtils.clamp(_hit.x, -aimLimit, aimLimit),
+        0,
+        THREE.MathUtils.clamp(_hit.z, -aimLimit, aimLimit),
+      );
+    }
+  }
+
+  private hitsPlinthOrTower(e: { clientX: number; clientY: number }): boolean {
+    const el = this.pipeline.renderer.domElement;
+    this.raycaster.setFromCamera(pointerToNdc(e, el, _ndc), this.rig.camera);
+    if (this.raycaster.intersectObject(this.ghost, false).length > 0) return true;
+    if (
+      this.blocks.list.length > 0 &&
+      this.raycaster.intersectObjects(this.blocks.list.map((b) => b.mesh), false).length > 0
+    ) {
+      return true;
+    }
+    if (this.raycaster.ray.intersectPlane(_groundPlane, _hit)) {
+      if (Math.abs(_hit.x) <= this.baseHalf + 0.6 && Math.abs(_hit.z) <= this.baseHalf + 0.6) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private bindInput(): void {
-    const el = this.renderer.domElement;
-    el.addEventListener("pointermove", (e) => {
-      if (this.orbiting) {
-        this.rig.orbit(e.clientX - this.lastX, e.clientY - this.lastY);
-      } else {
-        this.raycaster.setFromCamera(
-          new THREE.Vector2((e.clientX / innerWidth) * 2 - 1,
-            -(e.clientY / innerHeight) * 2 + 1),
-          this.rig.camera,
-        );
-        const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
-        const hit = new THREE.Vector3();
-        if (this.raycaster.ray.intersectPlane(plane, hit)) {
-          this.hover.set(
-            THREE.MathUtils.clamp(hit.x, -4, 4), 0,
-            THREE.MathUtils.clamp(hit.z, -4, 4),
-          );
+    const el = this.pipeline.renderer.domElement;
+    const sig = this.abort.signal;
+    const aimLimit = Math.max(1.8, this.baseHalf - 0.35);
+    let downX = 0;
+    let downY = 0;
+    let pendingDrop = false;
+    let activePointerId: number | null = null;
+
+    el.addEventListener(
+      'pointerdown',
+      (e) => {
+        try {
+          el.setPointerCapture(e.pointerId);
+        } catch {
+          // Safe fallback
         }
-      }
-      this.lastX = e.clientX;
-      this.lastY = e.clientY;
-    }, { signal: this.abort.signal });
-    let downX = 0, downY = 0, pending = false;
-    el.addEventListener("pointerdown", (e) => {
-      this.lastX = downX = e.clientX;
-      this.lastY = downY = e.clientY;
-      this.orbiting = true; // drag orbits; clean click drops
-      pending = e.button === 0;
-    }, { signal: this.abort.signal });
-    addEventListener("pointerup", (e) => {
-      if (pending && Math.hypot(e.clientX - downX, e.clientY - downY) <= 6) this.drop();
-      pending = false;
-      this.orbiting = false;
-    }, { signal: this.abort.signal });
-    el.addEventListener("contextmenu", (e) => e.preventDefault(), { signal: this.abort.signal });
-    addEventListener("wheel", (e) => this.rig.zoom(e.deltaY > 0 ? 1.1 : 0.9),
-      { passive: true, signal: this.abort.signal });
-    addEventListener("keydown", (e) => {
-      const k = e.key.toLowerCase();
-      if (k === "q") this.rig.orbit(-60, 0);
-      if (k === "e") this.rig.orbit(60, 0);
-      if (k === " " || k === "enter") { e.preventDefault(); this.drop(); }
-      const moves: Record<string, [number, number]> = {
-        arrowleft: [-0.5, 0], a: [-0.5, 0], arrowright: [0.5, 0], d: [0.5, 0],
-        arrowup: [0, -0.5], w: [0, -0.5], arrowdown: [0, 0.5], s: [0, 0.5],
-      };
-      if (moves[k]) {
-        e.preventDefault();
-        this.hover.x = Math.min(4, Math.max(-4, this.hover.x + moves[k][0]));
-        this.hover.z = Math.min(4, Math.max(-4, this.hover.z + moves[k][1]));
-      }
-      if (["1", "2", "3"].includes(e.key)) {
-        this.selected = Math.min(Number(e.key) - 1, this.tray.length - 1);
-      }
-    }, { signal: this.abort.signal });
-    this.host.bar.querySelectorAll<HTMLButtonElement>("button").forEach((b) =>
-      b.addEventListener("click", () => {
-        const kind = b.dataset.kind!;
-        if (kind === "next") this.host.navigate("levels", this.level + 1);
-        else if (kind === "restart") this.host.restart();
-        else if (kind === "playground") this.host.navigate("playground");
-      }, { signal: this.abort.signal }),
+        this.pinch.down(e.pointerId, e.clientX, e.clientY);
+
+        if (this.pinch.count >= 2) {
+          this.dragMode = 'none';
+          pendingDrop = false;
+          activePointerId = null;
+          return;
+        }
+
+        activePointerId = e.pointerId;
+        this.lastX = downX = e.clientX;
+        this.lastY = downY = e.clientY;
+        pendingDrop = false;
+
+        if (e.button === 2 || e.button === 1 || this.interactionMode === 'orbit') {
+          this.dragMode = 'orbit';
+          return;
+        }
+
+        // Dedicated Piece mode: canvas drag strictly aims the block (never orbits).
+        this.dragMode = 'piece';
+        pendingDrop = this.hitsPlinthOrTower(e);
+        this.updateAimFromPointer(e);
+      },
+      { signal: sig },
     );
-    addEventListener("resize", () => {
-      this.rig.resize(innerWidth / innerHeight);
-      this.renderer.setSize(innerWidth, innerHeight);
-      this.composer.setSize(innerWidth, innerHeight);
-    }, { signal: this.abort.signal });
+
+    el.addEventListener(
+      'pointermove',
+      (e) => {
+        const pinchDelta = this.pinch.move(e.pointerId, e.clientX, e.clientY);
+        if (pinchDelta) {
+          if (pinchDelta.zoomFactor !== 1) {
+            this.rig.zoomImmediate(pinchDelta.zoomFactor);
+          }
+          if (
+            this.interactionMode === 'orbit' &&
+            (Math.abs(pinchDelta.dx) > 0.2 || Math.abs(pinchDelta.dy) > 0.2)
+          ) {
+            this.rig.orbit(pinchDelta.dx * 0.65, pinchDelta.dy * 0.65);
+          }
+          return;
+        }
+
+        if (this.dragMode === 'orbit' && e.pointerId === activePointerId) {
+          this.rig.orbit(e.clientX - this.lastX, e.clientY - this.lastY);
+        } else if (this.dragMode === 'piece' && e.pointerId === activePointerId) {
+          this.updateAimFromPointer(e);
+        } else if (
+          this.interactionMode === 'piece' &&
+          e.pointerType === 'mouse' &&
+          e.buttons === 0
+        ) {
+          this.updateAimFromPointer(e);
+        }
+        this.lastX = e.clientX;
+        this.lastY = e.clientY;
+      },
+      { signal: sig },
+    );
+
+    const endPointer = (e: PointerEvent) => {
+      this.pinch.up(e.pointerId);
+      if (e.pointerId === activePointerId) {
+        if (pendingDrop && Math.hypot(e.clientX - downX, e.clientY - downY) <= 10) {
+          this.dropPiece();
+        }
+        pendingDrop = false;
+        this.dragMode = 'none';
+        activePointerId = null;
+      }
+      if (this.pinch.count === 0) {
+        this.dragMode = 'none';
+        pendingDrop = false;
+      }
+    };
+
+    el.addEventListener('pointerup', endPointer, { signal: sig });
+    el.addEventListener('pointercancel', endPointer, { signal: sig });
+
+    el.addEventListener('contextmenu', (e) => e.preventDefault(), { signal: sig });
+    el.addEventListener(
+      'wheel',
+      (e) => {
+        e.preventDefault();
+        this.rig.zoom(e.deltaY > 0 ? 1.1 : 0.9);
+      },
+      { passive: false, signal: sig },
+    );
+
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+        const k = e.key.toLowerCase();
+        if (k === 'q') this.rig.orbit(-55, 0);
+        else if (k === 'e') this.rig.orbit(55, 0);
+        else if (k === 'r') this.rotateYaw(1);
+        else if (k === 't') this.tipPitch(1);
+        else if (k === ' ' || k === 'enter') {
+          e.preventDefault();
+          this.dropPiece();
+        } else if (k === '1' || k === '2' || k === '3') {
+          this.selectTray(Math.min(Number(k) - 1, this.tray.length - 1));
+        } else {
+          const moves: Record<string, [number, number]> = {
+            arrowleft: [-1, 0], a: [-1, 0],
+            arrowright: [1, 0], d: [1, 0],
+            arrowup: [0, 1], w: [0, 1],
+            arrowdown: [0, -1], s: [0, -1],
+          };
+          if (moves[k]) {
+            e.preventDefault();
+            this.nudgeCameraRelative(moves[k][0], moves[k][1]);
+          }
+        }
+      },
+      { signal: sig },
+    );
+  }
+
+  private handleResize(): void {
+    const w = Math.max(this.container.clientWidth, 1);
+    const h = Math.max(this.container.clientHeight, 1);
+    this.rig.resize(w / h);
+    this.pipeline.resize(w, h);
   }
 
   run(): void {
-    const animate = () => {
+    const tick = () => {
       if (this.disposed) return;
-      this.raf = requestAnimationFrame(animate);
       const dt = Math.min(this.clock.getDelta(), 1 / 30);
+      this.rig.step(dt);
+
+      if (this.aimVelX !== 0 || this.aimVelY !== 0) {
+        const aimLimit = Math.max(1.8, this.baseHalf - 0.35);
+        const forward = new THREE.Vector3();
+        this.rig.camera.getWorldDirection(forward);
+        forward.y = 0;
+        if (forward.lengthSq() < 1e-5) forward.set(0, 0, -1);
+        forward.normalize();
+        const right = new THREE.Vector3().crossVectors(forward, THREE.Object3D.DEFAULT_UP).normalize();
+        const speed = 4.4 * dt;
+        this.hover.x = THREE.MathUtils.clamp(
+          this.hover.x + (right.x * this.aimVelX + forward.x * this.aimVelY) * speed,
+          -aimLimit,
+          aimLimit,
+        );
+        this.hover.z = THREE.MathUtils.clamp(
+          this.hover.z + (right.z * this.aimVelX + forward.z * this.aimVelY) * speed,
+          -aimLimit,
+          aimLimit,
+        );
+      }
+
       this.world.timestep = dt;
       this.world.step();
       this.blocks.sync();
+
       const height = this.towerHeight();
-      this.best = Math.max(this.best, height);
+      if (height > this.best + 0.05) {
+        this.best = height;
+        this.callbacks.onBestHeight?.(height);
+      }
+
       this.heightLine.position.y = height;
-      this.ghost.position.set(this.hover.x, Math.max(height, 1) + 2.2, this.hover.z);
-      // Win: at/above target and stable for 2 seconds.
+      const ghostY = Math.max(height, 0.8) + 2.1;
+      this.ghost.visible = !this.won;
+      this.dropGuide.visible = !this.won;
+      this.ghost.position.set(this.hover.x, ghostY, this.hover.z);
+
+      const posAttr = this.dropGuide.geometry.getAttribute('position') as THREE.BufferAttribute;
+      posAttr.setXYZ(0, this.hover.x, 0.02, this.hover.z);
+      posAttr.setXYZ(1, this.hover.x, ghostY, this.hover.z);
+      posAttr.needsUpdate = true;
+
+      // Gently lift camera target as tower climbs
+      const desiredTargetY = Math.max(2.0, Math.min(height * 0.65 + 1.0, this.target + 1.5));
+      this.rig.target.y = THREE.MathUtils.damp(this.rig.target.y, desiredTargetY, 4, dt);
+
       if (!this.won && height >= this.target) {
         this.holdTime += dt;
-        if (this.holdTime >= 2) this.won = true;
-      } else {
-        this.holdTime = 0;
+        if (this.holdTime >= 2.0) {
+          this.won = true;
+          SFX.stageClear();
+          this.callbacks.onWin?.(height);
+          this.emitSnapshot(height, true);
+        }
+      } else if (!this.won) {
+        this.holdTime = Math.max(0, this.holdTime - dt * 1.5);
       }
-      this.updateHud(height);
-      this.quality.tick();
-      this.composer.render();
+
+      this.emitSnapshot(height);
+      this.pipeline.render(this.scene, this.rig.camera);
+      scheduleNextFrame(
+        this.pipeline.renderer,
+        this.pipeline.isSoftwareGl,
+        tick,
+        (id, isTimeout) => {
+          this.loopId = id;
+          this.loopIsTimeout = isTimeout;
+        },
+      );
     };
-    animate();
+    tick();
   }
 
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    cancelAnimationFrame(this.raf);
+    if (this.loopIsTimeout) clearTimeout(this.loopId);
+    else cancelAnimationFrame(this.loopId);
     this.abort.abort();
-    this.scene.traverse((o) => {
-      const mesh = o as THREE.Mesh;
-      mesh.geometry?.dispose?.();
-      const mat = mesh.material as THREE.Material | THREE.Material[] | undefined;
-      if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
-      else mat?.dispose?.();
-    });
-    this.composer.dispose?.();
-    this.renderer.dispose();
-    this.renderer.domElement.remove();
+    this.resizeObserver.disconnect();
+    this.blocks.clear();
+    this.ghost.geometry.dispose();
+    (this.ghost.material as THREE.Material).dispose();
+    this.dropGuide.geometry.dispose();
+    (this.dropGuide.material as THREE.Material).dispose();
+    this.pipeline.dispose();
     this.world.free();
   }
 }

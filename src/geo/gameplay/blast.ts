@@ -1,46 +1,77 @@
-import * as THREE from "three";
-import type { GeoHost } from "../host";
-import RAPIER from "@dimforge/rapier3d-compat";
-import { CameraRig } from "../core/cameraRig";
-import { Quality } from "../core/quality";
-import { materialFor } from "../systems/textures";
-import type { MaterialName } from "../systems/blocks";
-import { RGBELoader } from "three/examples/jsm/loaders/RGBELoader.js";
-import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
-import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
-import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
-import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
+import * as THREE from 'three';
+import RAPIER from '@dimforge/rapier3d-compat';
+import {
+  blastCubeDimensions,
+  type BlastSnapshot,
+  type GeoScene,
+  type InteractionMode,
+  type MaterialName,
+} from '../host';
+import { CameraRig } from '../core/cameraRig';
+import { PinchTracker } from '../core/pinch';
+import {
+  createRenderPipeline,
+  pointerToNdc,
+  scheduleNextFrame,
+  type RenderPipeline,
+} from '../core/sceneSetup';
+import { MATERIAL_META, materialFor } from '../systems/textures';
+import { SFX } from '../../game/sound';
 
 /**
- * BLAST v1 — design: docs/BLAST-DESIGN.md (Chip, 2026-12-22)
- * 8x8 footprint, 6 layers. Pieces settle with gravity. Only a full
- * 64-cell plane clears. Tray of 3 classic polyominoes, full 3D rotation.
+ * BLAST 3D — Cube arena dimensions are orientation-aware (Chip,
+ * 2026-12-28, superseding the locked 2026-12-22 8×8×6 volume):
+ * portrait 8×8×8 (64-cell planes), landscape 12×8×8 (96-cell planes).
+ * See blastCubeDimensions() in ../host. Rotating mid-game re-centers the
+ * settled grid into the new width (outer columns drop when shrinking
+ * 12→8; a plane completed by the shrink blasts like any other).
+ * Pyramid arena stays an 8×8 stepped ziggurat (4 tapering tiers).
  */
 
-const W = 8, D = 8, H = 6;
-type Cell = [number, number, number]; // x, y, z offsets
+type Cell = [number, number, number];
 
-const PIECES: { name: string; cells: Cell[]; weight: number }[] = [
-  { name: "bar3", cells: [[0,0,0],[1,0,0],[2,0,0]], weight: 10 },
-  { name: "bar4", cells: [[0,0,0],[1,0,0],[2,0,0],[3,0,0]], weight: 8 },
-  { name: "bar5", cells: [[0,0,0],[1,0,0],[2,0,0],[3,0,0],[4,0,0]], weight: 5 },
-  { name: "square2", cells: [[0,0,0],[1,0,0],[0,0,1],[1,0,1]], weight: 10 },
-  { name: "square3", cells: [[0,0,0],[1,0,0],[2,0,0],[0,0,1],[1,0,1],[2,0,1],[0,0,2],[1,0,2],[2,0,2]], weight: 6 },
-  { name: "rect23", cells: [[0,0,0],[1,0,0],[0,0,1],[1,0,1],[0,0,2],[1,0,2]], weight: 8 },
-  { name: "L3", cells: [[0,0,0],[0,0,1],[0,0,2],[1,0,2]], weight: 8 },
-  { name: "L2", cells: [[0,0,0],[0,0,1],[1,0,1]], weight: 7 },
-  { name: "T", cells: [[0,0,0],[1,0,0],[2,0,0],[1,0,1]], weight: 8 },
-  { name: "S", cells: [[1,0,0],[2,0,0],[0,0,1],[1,0,1]], weight: 6 },
-  { name: "corner", cells: [[0,0,0],[1,0,0],[0,0,1]], weight: 7 },
-  { name: "plus", cells: [[1,0,0],[0,0,1],[1,0,1],[2,0,1],[1,0,2]], weight: 5 },
-  { name: "single", cells: [[0,0,0]], weight: 3 },
-  { name: "domino", cells: [[0,0,0],[1,0,0]], weight: 6 },
+interface PieceBlueprint {
+  name: string;
+  label: string;
+  cells: Cell[];
+  weight: number;
+}
+
+const PIECES: PieceBlueprint[] = [
+  { name: 'bar3',    label: 'Bar 3',    cells: [[0,0,0],[1,0,0],[2,0,0]], weight: 10 },
+  { name: 'bar4',    label: 'Bar 4',    cells: [[0,0,0],[1,0,0],[2,0,0],[3,0,0]], weight: 8 },
+  { name: 'bar5',    label: 'Bar 5',    cells: [[0,0,0],[1,0,0],[2,0,0],[3,0,0],[4,0,0]], weight: 5 },
+  { name: 'square2', label: '2×2 Pad',  cells: [[0,0,0],[1,0,0],[0,0,1],[1,0,1]], weight: 10 },
+  { name: 'square3', label: '3×3 Slab', cells: [[0,0,0],[1,0,0],[2,0,0],[0,0,1],[1,0,1],[2,0,1],[0,0,2],[1,0,2],[2,0,2]], weight: 6 },
+  { name: 'rect23',  label: '2×3 Slab', cells: [[0,0,0],[1,0,0],[0,0,1],[1,0,1],[0,0,2],[1,0,2]], weight: 8 },
+  { name: 'L3',      label: 'L-4',      cells: [[0,0,0],[0,0,1],[0,0,2],[1,0,2]], weight: 8 },
+  { name: 'L2',      label: 'L-3',      cells: [[0,0,0],[0,0,1],[1,0,1]], weight: 7 },
+  { name: 'T',       label: 'T-Block',  cells: [[0,0,0],[1,0,0],[2,0,0],[1,0,1]], weight: 8 },
+  { name: 'S',       label: 'S-Bend',   cells: [[1,0,0],[2,0,0],[0,0,1],[1,0,1]], weight: 6 },
+  { name: 'corner',  label: 'Corner',   cells: [[0,0,0],[1,0,0],[0,0,1]], weight: 7 },
+  { name: 'plus',    label: 'Plus',     cells: [[1,0,0],[0,0,1],[1,0,1],[2,0,1],[1,0,2]], weight: 5 },
+  { name: 'single',  label: 'Cube',     cells: [[0,0,0]], weight: 3 },
+  { name: 'domino',  label: 'Domino',   cells: [[0,0,0],[1,0,0]], weight: 6 },
 ];
 
-const MATERIALS: MaterialName[] = ["wood", "stone", "steel", "rubber", "glass", "energy"];
+const PYRAMID_PIECES: PieceBlueprint[] = [
+  { name: 'single',    label: 'Cube',      cells: [[0,0,0]], weight: 6 },
+  { name: 'domino',    label: 'Domino',    cells: [[0,0,0],[1,0,0]], weight: 9 },
+  { name: 'step2',     label: 'Step 3',    cells: [[0,0,0],[1,0,0],[0,1,0]], weight: 9 },
+  { name: 'corner3d',  label: 'Ziggurat',  cells: [[0,0,0],[1,0,0],[0,0,1],[0,1,0]], weight: 8 },
+  { name: 'corner',    label: 'Corner',    cells: [[0,0,0],[1,0,0],[0,0,1]], weight: 9 },
+  { name: 'square2',   label: '2×2 Cap',   cells: [[0,0,0],[1,0,0],[0,0,1],[1,0,1]], weight: 8 },
+  { name: 'bar3',      label: 'Bar 3',     cells: [[0,0,0],[1,0,0],[2,0,0]], weight: 8 },
+  { name: 'L2',        label: 'L-3',       cells: [[0,0,0],[0,0,1],[1,0,1]], weight: 7 },
+  { name: 'T',         label: 'T-Block',   cells: [[0,0,0],[1,0,0],[2,0,0],[1,0,1]], weight: 6 },
+];
+
+const MATERIALS: MaterialName[] = ['wood', 'stone', 'steel', 'rubber', 'glass', 'energy'];
 const NEON = [0x00cfff, 0xff2bd6, 0xff8a00, 0x7c3aed, 0xff2b6a, 0x00ffa3];
 
 interface TrayPiece {
+  name: string;
+  label: string;
   cells: Cell[];
   material: MaterialName;
   hue: number;
@@ -48,611 +79,1274 @@ interface TrayPiece {
   used: boolean;
 }
 
-interface Falling {
+interface FallingDebris {
   mesh: THREE.Mesh;
   body: RAPIER.RigidBody;
   life: number;
 }
 
-export class Blast {
-  private renderer: THREE.WebGLRenderer;
+export interface BlastCallbacks {
+  onSnapshot: (snap: BlastSnapshot) => void;
+  onPlaneBlast?: (planesCleared: number, totalScore: number) => void;
+  onWin?: (score: number, planes: number) => void;
+}
+
+const _ndc = new THREE.Vector2();
+const _hit = new THREE.Vector3();
+const _boardPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+
+export class BlastScene implements GeoScene {
+  private pipeline: RenderPipeline;
   private scene = new THREE.Scene();
   private rig: CameraRig;
-  private composer: EffectComposer;
   private world: RAPIER.World;
   private grid: (THREE.Mesh | null)[][][] = [];
   private tray: TrayPiece[] = [];
   private selected = 0;
   private ghost = new THREE.Group();
-  private hover: { x: number; z: number } | null = null;
-  private falling: Falling[] = [];
+  private hover: { x: number; z: number } | null = { x: 3, z: 3 };
+  private debris: FallingDebris[] = [];
   private score = 0;
   private planes = 0;
   private over = false;
-  private hud: HTMLElement;
+  private won = false;
+  private goalPlanes: number;
   private clock = new THREE.Clock();
-  private quality: Quality;
-  private bloom: UnrealBloomPass;
-  private orbiting = false;
+  private interactionMode: InteractionMode = 'orbit';
+  private dragMode: 'none' | 'piece' | 'orbit' = 'none';
   private pendingPlace = false;
+  private selectedFromTrayDown = false;
   private lastX = 0;
   private lastY = 0;
+  private pinch = new PinchTracker();
   private raycaster = new THREE.Raycaster();
-  private cubeGeo = new THREE.BoxGeometry(0.94, 0.94, 0.94);
-
-  private level: number;
-  private goalPlanes: number;
-  private flat: boolean;
-
-  private host: GeoHost;
+  private cubeGeo = new THREE.BoxGeometry(0.93, 0.93, 0.93);
   private abort = new AbortController();
-  private raf = 0;
+  private resizeObserver: ResizeObserver;
+  private loopId = 0;
+  private loopIsTimeout = false;
   private disposed = false;
+  private readonly arenaShape: 'cube' | 'pyramid';
+  private readonly maxLayers: number;
+  private W: number;
+  private readonly D: number;
+  private isLandscape: boolean;
+  private frameGroup: THREE.Group | null = null;
+  private floorColliderBuilt = false;
 
-  private constructor(world: RAPIER.World, level = 1, host: GeoHost) {
-    this.host = host;
-    this.level = level;
-    this.flat = level <= 5;
-    this.goalPlanes = this.flat ? level : Math.max(1, Math.ceil((level - 5) / 2));
+  private constructor(
+    private container: HTMLElement,
+    world: RAPIER.World,
+    goalPlanes: number,
+    private callbacks: BlastCallbacks,
+    arenaShape: 'cube' | 'pyramid' = 'cube',
+    isLandscape = false,
+  ) {
     this.world = world;
-    this.renderer = new THREE.WebGLRenderer({ antialias: true });
-    this.renderer.setSize(innerWidth, innerHeight);
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.05;
-    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.host.container.appendChild(this.renderer.domElement);
-    this.hud = this.host.hud;
-    this.rig = new CameraRig(innerWidth / innerHeight);
-    this.rig.target.set(0, 2, 0);
-    this.rig.dist = 17;
-    this.rig.pitch = this.flat ? 1.05 : 0.72;
-    this.rig.update();
+    this.goalPlanes = Math.max(1, goalPlanes);
+    this.arenaShape = arenaShape;
+    this.isLandscape = isLandscape;
+    const cube = blastCubeDimensions(isLandscape);
+    this.maxLayers = arenaShape === 'pyramid' ? 4 : cube.layers;
+    this.W = arenaShape === 'pyramid' ? 8 : cube.width;
+    this.D = arenaShape === 'pyramid' ? 8 : cube.depth;
+    this.hover = { x: Math.floor(this.W / 2) - 1, z: Math.floor(this.D / 2) - 1 };
 
-    this.scene.background = new THREE.Color(0x04060b);
-    this.scene.fog = new THREE.Fog(0x04060b, 30, 65);
-    new RGBELoader().load("env/harbor_sky_1k.hdr", (tex) => {
-      tex.mapping = THREE.EquirectangularReflectionMapping;
-      const pmrem = new THREE.PMREMGenerator(this.renderer);
-      this.scene.environment = pmrem.fromEquirectangular(tex).texture;
-      pmrem.dispose();
-    });
-    this.scene.add(new THREE.HemisphereLight(0x8ca6cc, 0x1a2433, 0.85));
-    const sun = new THREE.DirectionalLight(0xfff2dd, 1.6);
-    sun.position.set(-12, 20, 8);
-    sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
-    Object.assign(sun.shadow.camera, { left: -10, right: 10, top: 10, bottom: -10 });
-    sun.shadow.bias = -0.0004;
-    sun.shadow.normalBias = 0.02;
-    this.scene.add(sun);
-    // Accent point lights: warm key + cool fill, so specular
-    // highlights move across faces as blocks tumble.
-    const accentLights = [
-      new THREE.PointLight(0xffb36b, 60, 40, 1.8),
-      new THREE.PointLight(0x4db8ff, 45, 40, 1.8),
-    ];
-    accentLights[0].position.set(9, 10, 7);
-    accentLights[1].position.set(-10, 7, -8);
-    accentLights.forEach((l) => this.scene.add(l));
+    const w = Math.max(container.clientWidth, 1);
+    const h = Math.max(container.clientHeight, 1);
 
-    this.buildBoard();
-    for (let y = 0; y < H; y++) {
-      this.grid.push([]);
-      for (let x = 0; x < W; x++) this.grid[y].push(new Array(D).fill(null));
+    this.rig = new CameraRig(w / h);
+    if (arenaShape === 'pyramid') {
+      this.rig.setDefaults(0.55, 0.72, 16.5, 2.0);
+    } else if (isLandscape) {
+      this.rig.setDefaults(0.46, 0.72, 19.8, 2.3);
+    } else {
+      this.rig.setDefaults(0.5, 0.74, 17.2, 2.3);
     }
-    // Physics floor for cleared-cube bursts.
-    world.createCollider(
-      RAPIER.ColliderDesc.cuboid(30, 0.5, 30).setTranslation(0, -0.55, 0),
-    );
 
-    this.composer = new EffectComposer(this.renderer);
-    this.composer.addPass(new RenderPass(this.scene, this.rig.camera));
-    this.bloom = new UnrealBloomPass(
-      new THREE.Vector2(innerWidth, innerHeight), 0.45, 0.4, 0.85);
-    this.composer.addPass(this.bloom);
-    this.composer.addPass(new OutputPass());
-    this.quality = new Quality(this.renderer, (v) => {
-      this.bloom.strength = v;
-    }, this.scene);
+    this.scene.background = new THREE.Color(0x070b14);
+    this.scene.fog = new THREE.Fog(0x070b14, 34, 72);
+
+    this.pipeline = createRenderPipeline(container, this.scene, this.rig.camera, {
+      bloomStrength: 0.42,
+      bloomRadius: 0.45,
+      bloomThreshold: 0.82,
+      exposure: 1.06,
+    });
+
+    // Balanced warm key + cool harbor fill + subtle accents
+    this.scene.add(new THREE.HemisphereLight(0x94b8e6, 0x162032, 0.95));
+    const sun = new THREE.DirectionalLight(0xfff1dc, 2.0);
+    sun.position.set(-12, 18, 10);
+    sun.castShadow = !this.pipeline.isSoftwareGl;
+    sun.shadow.mapSize.set(1024, 1024);
+    sun.shadow.bias = -0.0005;
+    sun.shadow.normalBias = 0.02;
+    Object.assign(sun.shadow.camera, { left: -12, right: 12, top: 10, bottom: -10 });
+    this.scene.add(sun);
+
+    const rimWarm = new THREE.PointLight(0xffb464, 36, 36, 1.8);
+    rimWarm.position.set(10, 9, 8);
+    const rimCool = new THREE.PointLight(0x38bdf8, 32, 36, 1.8);
+    rimCool.position.set(-10, 7, -8);
+    this.scene.add(rimWarm, rimCool);
+
+    this.buildVolumeFrame();
+
+    // Init empty maxLayers x W x D grid
+    for (let y = 0; y < this.maxLayers; y++) {
+      this.grid[y] = [];
+      for (let x = 0; x < this.W; x++) {
+        this.grid[y][x] = new Array<THREE.Mesh | null>(this.D).fill(null);
+      }
+    }
 
     this.scene.add(this.ghost);
     this.dealTray();
+    this.updateGhost();
+    this.emitSnapshot();
+
     this.bindInput();
-    this.updateHud();
+    this.resizeObserver = new ResizeObserver(() => this.handleResize());
+    this.resizeObserver.observe(this.container);
   }
 
-  static async create(host: GeoHost, level = 1): Promise<Blast> {
+  static async create(
+    container: HTMLElement,
+    goalPlanes: number,
+    callbacks: BlastCallbacks,
+    arenaShape: 'cube' | 'pyramid' = 'cube',
+    isLandscape = false,
+  ): Promise<BlastScene> {
     await RAPIER.init();
-    return new Blast(new RAPIER.World({ x: 0, y: -9.81, z: 0 }), level, host);
+    return new BlastScene(
+      container,
+      new RAPIER.World({ x: 0, y: -14, z: 0 }),
+      goalPlanes,
+      callbacks,
+      arenaShape,
+      isLandscape,
+    );
   }
 
-  private cellPos(x: number, y: number, z: number): THREE.Vector3 {
-    return new THREE.Vector3(x - W / 2 + 0.5, y + 0.5, z - D / 2 + 0.5);
-  }
-
-  private buildBoard(): void {
-    const base = new THREE.Mesh(
-      new THREE.BoxGeometry(W + 0.6, 0.3, D + 0.6),
-      new THREE.MeshStandardMaterial({ color: 0x0a0e16, roughness: 0.25, metalness: 0.6 }),
-    );
-    base.position.y = -0.15;
-    base.receiveShadow = true;
-    this.scene.add(base);
-    // Grid lines on the base + wireframe volume so layers read.
-    const gridHelper = new THREE.GridHelper(W, W, 0x2dd4ee, 0x1c3a4a);
-    gridHelper.position.y = 0.01;
-    (gridHelper.material as THREE.Material).transparent = true;
-    (gridHelper.material as THREE.Material).opacity = 0.5;
-    this.scene.add(gridHelper);
-    if (this.flat) return; // 2D levels: no volume wireframe, just the grid
-    const volume = new THREE.LineSegments(
-      new THREE.EdgesGeometry(new THREE.BoxGeometry(W, H, D)),
-      new THREE.LineBasicMaterial({ color: 0x2dd4ee, transparent: true, opacity: 0.28 }),
-    );
-    volume.position.y = H / 2;
-    this.scene.add(volume);
-    // Layer rings.
-    for (let y = 1; y < H; y++) {
-      const ring = new THREE.LineSegments(
-        new THREE.EdgesGeometry(new THREE.PlaneGeometry(W, D)),
-        new THREE.LineBasicMaterial({ color: 0x1c3a4a, transparent: true, opacity: 0.35 }),
+  /**
+   * Orientation flip mid-game (cube only; pyramid/cylinder unchanged):
+   * re-center the settled grid into the new width, rebuild the volume
+   * frame, then re-run plane-clear and game-over checks at the new size
+   * so neither can be stale across orientations. All loops are bounded
+   * by maxLayers × W × D (≤ 8×12×8).
+   */
+  public setOrientation(isLandscape: boolean): void {
+    if (this.arenaShape !== 'cube' || isLandscape === this.isLandscape) return;
+    this.isLandscape = isLandscape;
+    const nextW = blastCubeDimensions(isLandscape).width;
+    if (nextW === this.W) return;
+    const dx = Math.floor((nextW - this.W) / 2);
+    const nextGrid: (THREE.Mesh | null)[][][] = [];
+    for (let y = 0; y < this.maxLayers; y++) {
+      nextGrid[y] = Array.from({ length: nextW }, () =>
+        new Array<THREE.Mesh | null>(this.D).fill(null),
       );
-      ring.rotation.x = -Math.PI / 2;
-      ring.position.y = y;
-      this.scene.add(ring);
+      for (let x = 0; x < this.W; x++) {
+        for (let z = 0; z < this.D; z++) {
+          const mesh = this.grid[y][x][z];
+          if (!mesh) continue;
+          const nx = x + dx;
+          if (nx < 0 || nx >= nextW) {
+            this.scene.remove(mesh); // outer column drops on 12→8 shrink
+            continue;
+          }
+          nextGrid[y][nx][z] = mesh;
+        }
+      }
     }
+    this.grid = nextGrid;
+    this.W = nextW;
+    // Reposition settled cubes under the new footprint.
+    for (let y = 0; y < this.maxLayers; y++) {
+      for (let x = 0; x < this.W; x++) {
+        for (let z = 0; z < this.D; z++) {
+          const mesh = this.grid[y][x][z];
+          if (!mesh) continue;
+          const target = this.worldPos(x, y, z);
+          mesh.position.x = target.x;
+          mesh.position.z = target.z;
+          mesh.userData.targetY = target.y;
+        }
+      }
+    }
+    this.buildVolumeFrame();
+    if (this.hover) {
+      const piece = this.tray[this.selected];
+      this.hover = this.clampHoverForPiece(
+        this.hover.x + dx,
+        this.hover.z,
+        piece && !piece.used ? piece : undefined,
+      );
+    }
+    // A shrink can complete a plane (96→64 capacity): blast it properly.
+    const cleared = this.clearFullPlanes();
+    if (cleared > 0) this.applyPlaneClears(cleared);
+    this.refreshTrayMeshes();
+    this.checkGameOver();
+    this.emitSnapshot();
+  }
+
+  private isPyramidTierCell(x: number, y: number, z: number): boolean {
+    if (this.arenaShape !== 'pyramid') {
+      return y >= 0 && y < this.maxLayers && x >= 0 && x < this.W && z >= 0 && z < this.D;
+    }
+    if (y < 0 || y >= this.maxLayers) return false;
+    const inset = y;
+    return x >= inset && x < this.W - inset && z >= inset && z < this.D - inset;
+  }
+
+  private layerCapacity(y: number): number {
+    if (this.arenaShape !== 'pyramid') return this.W * this.D;
+    const side = Math.max(0, this.W - y * 2);
+    return side * side;
+  }
+
+  private buildVolumeFrame(): void {
+    // Rebuilt on orientation flips: dispose the old frame first.
+    if (this.frameGroup) {
+      this.scene.remove(this.frameGroup);
+      this.frameGroup.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        mesh.geometry?.dispose();
+        const mat = mesh.material as THREE.Material | THREE.Material[] | undefined;
+        if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
+        else mat?.dispose();
+      });
+    }
+    this.frameGroup = new THREE.Group();
+    this.scene.add(this.frameGroup);
+    // Grounded base plinth
+    const base = new THREE.Mesh(
+      new THREE.BoxGeometry(this.W + 0.5, 0.36, this.D + 0.5),
+      new THREE.MeshPhysicalMaterial({
+        color: 0x0e1624,
+        roughness: 0.28,
+        metalness: 0.6,
+        clearcoat: 0.45,
+        envMapIntensity: 1.1,
+      }),
+    );
+    base.position.y = -0.18;
+    base.receiveShadow = true;
+    this.frameGroup.add(base);
+
+    // Crisp rectangular grid lines matching exact this.W x this.D cell footprint
+    const minorVerts: number[] = [];
+    const majorVerts: number[] = [];
+    const halfW = this.W / 2;
+    const halfD = this.D / 2;
+    for (let x = 0; x <= this.W; x++) {
+      const px = -halfW + x;
+      const target = x === 0 || x === this.W || x === this.W / 2 ? majorVerts : minorVerts;
+      target.push(px, 0.02, -halfD, px, 0.02, halfD);
+    }
+    for (let z = 0; z <= this.D; z++) {
+      const pz = -halfD + z;
+      const target = z === 0 || z === this.D || z === this.D / 2 ? majorVerts : minorVerts;
+      target.push(-halfW, 0.02, pz, halfW, 0.02, pz);
+    }
+    const minorGeo = new THREE.BufferGeometry();
+    minorGeo.setAttribute('position', new THREE.Float32BufferAttribute(minorVerts, 3));
+    this.frameGroup.add(new THREE.LineSegments(minorGeo, new THREE.LineBasicMaterial({ color: 0x223249 })));
+
+    const majorGeo = new THREE.BufferGeometry();
+    majorGeo.setAttribute('position', new THREE.Float32BufferAttribute(majorVerts, 3));
+    this.frameGroup.add(new THREE.LineSegments(majorGeo, new THREE.LineBasicMaterial({ color: 0x38bdf8 })));
+
+    if (this.arenaShape === 'pyramid') {
+      // Stepped ziggurat terrace frames & 4 cardinal stairways
+      const tierColors = [0x38bdf8, 0x38bdf8, 0x818cf8, 0xf59e0b];
+      for (let t = 0; t < this.maxLayers; t++) {
+        const side = this.W - t * 2;
+        const edges = new THREE.EdgesGeometry(new THREE.BoxGeometry(side + 0.08, 0.04, side + 0.08));
+        const ring = new THREE.LineSegments(
+          edges,
+          new THREE.LineBasicMaterial({
+            color: tierColors[t],
+            transparent: true,
+            opacity: t === this.maxLayers - 1 ? 0.85 : 0.42 + t * 0.12,
+          }),
+        );
+        ring.position.y = t + 0.04;
+        this.frameGroup.add(ring);
+      }
+
+      const stairMat = new THREE.MeshStandardMaterial({
+        color: 0x1e293b,
+        roughness: 0.45,
+        metalness: 0.55,
+      });
+      const stepGeo = new THREE.BoxGeometry(1.1, 0.42, 0.45);
+      for (let dir = 0; dir < 4; dir++) {
+        const stairGroup = new THREE.Group();
+        for (let s = 0; s < 6; s++) {
+          const step = new THREE.Mesh(stepGeo, stairMat);
+          step.position.set(0, s * 0.5 + 0.2, this.W / 2 + 0.42 - s * 0.34);
+          stairGroup.add(step);
+        }
+        stairGroup.rotation.y = (dir * Math.PI) / 2;
+        this.frameGroup.add(stairGroup);
+      }
+    } else {
+      // Subtle vertical corner posts defining the playable cube volume
+      const postGeo = new THREE.BoxGeometry(0.06, this.maxLayers, 0.06);
+      const postMat = new THREE.MeshStandardMaterial({
+        color: 0x334155,
+        roughness: 0.4,
+        metalness: 0.7,
+      });
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          const post = new THREE.Mesh(postGeo, postMat);
+          post.position.set(sx * (this.W / 2 + 0.06), this.maxLayers / 2, sz * (this.D / 2 + 0.06));
+          this.frameGroup.add(post);
+        }
+      }
+
+      // Top ceiling ring at y = maxLayers
+      const topEdges = new THREE.EdgesGeometry(new THREE.BoxGeometry(this.W + 0.12, 0.02, this.D + 0.12));
+      const topRing = new THREE.LineSegments(
+        topEdges,
+        new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.25 }),
+      );
+      topRing.position.y = this.maxLayers;
+      this.frameGroup.add(topRing);
+    }
+
+    // Physics floor so blasted debris bounces cleanly (built once;
+    // frame rebuilds on rotation must not stack colliders).
+    if (!this.floorColliderBuilt) {
+      this.floorColliderBuilt = true;
+      this.world.createCollider(
+        RAPIER.ColliderDesc.cuboid(36, 0.5, 36).setTranslation(0, -0.5, 0),
+      );
+    }
+  }
+
+  private worldPos(x: number, y: number, z: number): THREE.Vector3 {
+    return new THREE.Vector3(x - this.W / 2 + 0.5, y + 0.5, z - this.D / 2 + 0.5);
+  }
+
+  private makeMaterial(material: MaterialName, hue: number): THREE.MeshPhysicalMaterial {
+    let mat = materialFor(material);
+    if (material === 'energy') {
+      mat = mat.clone();
+      mat.emissive = new THREE.Color(hue);
+    }
+    return mat;
+  }
+
+  private activePool(): PieceBlueprint[] {
+    return this.arenaShape === 'pyramid' ? PYRAMID_PIECES : PIECES;
+  }
+
+  private pickWeightedPiece(): PieceBlueprint {
+    const pool = this.activePool();
+    const total = pool.reduce((s, p) => s + p.weight, 0);
+    let r = Math.random() * total;
+    for (const p of pool) {
+      r -= p.weight;
+      if (r <= 0) return p;
+    }
+    return pool[0];
   }
 
   private dealTray(): void {
-    for (const p of this.tray) this.scene.remove(p.group);
+    for (const t of this.tray) this.scene.remove(t.group);
     this.tray = [];
-    const totalWeight = PIECES.reduce((a, p) => a + p.weight, 0);
+
     for (let i = 0; i < 3; i++) {
-      let roll = Math.random() * totalWeight;
-      let def = PIECES[0];
-      for (const p of PIECES) {
-        roll -= p.weight;
-        if (roll <= 0) { def = p; break; }
+      let spec = this.pickWeightedPiece();
+      // Fair generation: ensure at least the 3rd piece fits somewhere if first two don't
+      if (i === 2 && !this.tray.some((t) => this.canFitAnywhere(t.cells))) {
+        const fitting = this.activePool().filter((p) => this.canFitAnywhere(p.cells));
+        if (fitting.length > 0) {
+          spec = fitting[Math.floor(Math.random() * fitting.length)];
+        }
       }
+      const cells: Cell[] = spec.cells.map((c) => [...c] as Cell);
+      normalize(cells);
       const material = MATERIALS[Math.floor(Math.random() * MATERIALS.length)];
       const hue = NEON[Math.floor(Math.random() * NEON.length)];
+      const group = new THREE.Group();
       const piece: TrayPiece = {
-        cells: def.cells.map((c) => [...c] as Cell),
-        material, hue, group: new THREE.Group(), used: false,
+        name: spec.name,
+        label: spec.label,
+        cells,
+        material,
+        hue,
+        group,
+        used: false,
       };
-      this.buildPieceMesh(piece, 0.62);
-      piece.group.position.set((i - 1) * 4.6, 0.4, D / 2 + 3.2);
-      this.scene.add(piece.group);
+      this.buildPieceMesh(piece, 0.56);
+      this.scene.add(group);
       this.tray.push(piece);
     }
+
     this.selected = 0;
-    this.over = false;
-    this.refreshTray();
+    this.hover = this.centerHover(this.tray[this.selected]);
+    this.refreshTrayMeshes();
     this.checkGameOver();
   }
 
-  private pieceMaterial(piece: TrayPiece): THREE.Material {
-    // Solid colors for now — readability first, materials return later.
-    return new THREE.MeshPhysicalMaterial({
-      color: piece.hue, roughness: 0.32, metalness: 0.05,
-      clearcoat: 0.7, clearcoatRoughness: 0.2, envMapIntensity: 0.9,
-      emissive: piece.hue, emissiveIntensity: 0.12,
-    });
-  }
-
   private buildPieceMesh(piece: TrayPiece, scale: number): void {
-    piece.group.clear();
-    const mat = this.pieceMaterial(piece);
+    while (piece.group.children.length > 0) {
+      piece.group.remove(piece.group.children[0]);
+    }
+    const mat = this.makeMaterial(piece.material, piece.hue);
     const maxX = Math.max(...piece.cells.map((c) => c[0]));
     const maxY = Math.max(...piece.cells.map((c) => c[1]));
     const maxZ = Math.max(...piece.cells.map((c) => c[2]));
-    for (const [x, y, z] of piece.cells) {
+    for (const [cx, cy, cz] of piece.cells) {
       const m = new THREE.Mesh(this.cubeGeo, mat);
+      m.position.set((cx - maxX / 2) * scale, (cy - maxY / 2) * scale, (cz - maxZ / 2) * scale);
       m.scale.setScalar(scale);
-      m.position.set(
-        (x - maxX / 2) * scale, (y - maxY / 2) * scale + 0.4, (z - maxZ / 2) * scale,
-      );
-      m.castShadow = true;
+      m.castShadow = !this.pipeline.isSoftwareGl;
       piece.group.add(m);
     }
   }
 
-  private refreshTray(): void {
+  private refreshTrayMeshes(): void {
     this.tray.forEach((p, i) => {
       p.group.visible = !p.used;
-      const s = i === this.selected && !p.used ? 1.18 : 0.9;
-      p.group.scale.setScalar(s);
-      p.group.position.y = i === this.selected && !p.used ? 0.75 : 0.4;
+      const isSel = i === this.selected && !p.used;
+      const traySpread = this.W >= 12 ? 3.1 : 2.0;
+      p.group.position.set((i - 1) * traySpread, isSel ? 1.15 : 0.72, this.D / 2 + 2.6);
+      p.group.scale.setScalar(isSel ? 1.16 : 0.9);
     });
+    const active = this.tray[this.selected];
+    if (this.hover && active && !active.used) {
+      this.hover = this.clampHoverForPiece(this.hover.x, this.hover.z, active);
+    }
     this.updateGhost();
   }
 
-  /** Drop height for a piece at board x,z, or -1 if it cannot fit. */
-  private columnTop(x: number, z: number): number {
-    for (let y = H - 1; y >= 0; y--) if (this.grid[y][x][z]) return y;
-    return -1;
-  }
-
-  private dropY(cells: Cell[], bx: number, bz: number): number {
-    if (this.flat) {
-      for (const [x, , z] of cells) {
-        if (bx + x < 0 || bx + x >= W || bz + z < 0 || bz + z >= D) return -1;
-        if (this.grid[0][bx + x][bz + z]) return -1;
-      }
-      return 0;
+  private dropHeight(cells: Cell[], gx: number, gz: number): number | null {
+    for (const [cx, , cz] of cells) {
+      if (gx + cx < 0 || gx + cx >= this.W || gz + cz < 0 || gz + cz >= this.D) return null;
     }
-    let y = 0;
-    for (const [x, cy, z] of cells) {
-      if (bx + x < 0 || bx + x >= W || bz + z < 0 || bz + z >= D) return -1;
-      y = Math.max(y, this.columnTop(bx + x, bz + z) + 1 - cy);
-    }
-    if (cells.some(([, cy]) => y + cy >= H)) return -1;
-    return y;
-  }
-
-  private updateGhost(): void {
-    this.ghost.clear();
-    const piece = this.tray[this.selected];
-    if (!piece || piece.used || !this.hover || this.over) return;
-    const y = this.dropY(piece.cells, this.hover.x, this.hover.z);
-    const valid = y >= 0;
-    const mat = new THREE.MeshStandardMaterial({
-      color: valid ? 0x34d399 : 0xff2b6a,
-      transparent: true, opacity: 0.32, emissive: valid ? 0x34d399 : 0xff2b6a,
-      emissiveIntensity: 0.25, depthWrite: false,
-    });
-    const showY = valid ? y : H - 1;
-    for (const [x, cy, z] of piece.cells) {
-      const m = new THREE.Mesh(this.cubeGeo, mat);
-      m.position.copy(this.cellPos(this.hover.x + x, Math.min(showY + cy, H - 1), this.hover.z + z));
-      this.ghost.add(m);
-    }
-  }
-
-  private place(): void {
-    const piece = this.tray[this.selected];
-    if (!piece || piece.used || !this.hover || this.over) return;
-    const y = this.dropY(piece.cells, this.hover.x, this.hover.z);
-    if (y < 0) return;
-    const mat = this.pieceMaterial(piece);
-    for (const [x, cy, z] of piece.cells) {
-      const mesh = new THREE.Mesh(this.cubeGeo, mat);
-      mesh.castShadow = mesh.receiveShadow = true;
-      mesh.position.copy(this.cellPos(this.hover.x + x, y + cy, this.hover.z + z));
-      // Drop-in animation: start above, settle to cell.
-      mesh.position.y += 3;
-      mesh.userData.targetY = y + cy + 0.5;
-      this.scene.add(mesh);
-      this.grid[y + cy][this.hover.x + x][this.hover.z + z] = mesh;
-    }
-    piece.used = true;
-    this.score += piece.cells.length * 10;
-    // Advance selection to next unused piece.
-    const next = this.tray.findIndex((p) => !p.used);
-    if (next === -1) {
-      setTimeout(() => { this.clearPlanes(); this.dealTray(); this.updateHud(); }, 350);
-    } else {
-      this.selected = next;
-      setTimeout(() => { this.clearPlanes(); this.updateHud(); }, 350);
-    }
-    this.refreshTray();
-    this.updateHud();
-  }
-
-  private clearPlanes(): void {
-    if (this.flat) return this.clearLines();
-    let cleared = 0;
-    for (let y = 0; y < H; y++) {
-      const full = this.grid[y].every((col) => col.every((c) => c !== null));
-      if (!full) continue;
-      cleared++;
-      // Blast: plane cubes become physics bodies and tumble away.
-      for (let x = 0; x < W; x++) {
-        for (let z = 0; z < D; z++) {
-          const mesh = this.grid[y][x][z]!;
-          this.grid[y][x][z] = null;
-          const body = this.world.createRigidBody(
-            RAPIER.RigidBodyDesc.dynamic()
-              .setTranslation(mesh.position.x, mesh.position.y, mesh.position.z)
-              .setLinvel((x - 3.5) * 1.1, 3.5 + Math.random() * 2, (z - 3.5) * 1.1)
-              .setAngvel({ x: Math.random() * 6 - 3, y: Math.random() * 6 - 3, z: Math.random() * 6 - 3 }),
-          );
-          this.world.createCollider(RAPIER.ColliderDesc.cuboid(0.47, 0.47, 0.47), body);
-          this.falling.push({ mesh, body, life: 2.6 });
+    let landY = 0;
+    for (const [cx, cy, cz] of cells) {
+      let colTop = 0;
+      for (let y = this.maxLayers - 1; y >= 0; y--) {
+        if (this.grid[y][gx + cx][gz + cz]) {
+          colTop = y + 1;
+          break;
         }
       }
+      landY = Math.max(landY, colTop - cy);
     }
-    if (cleared > 0) {
-      this.planes += cleared;
-      this.score += cleared * 640 + (cleared - 1) * 320;
-      // Collapse: compact non-empty layers downward, single pass.
-      const kept = this.grid.filter(
-        (layer) => layer.some((col) => col.some((c) => c !== null)),
-      );
-      while (kept.length < H) {
-        kept.push(Array.from({ length: W }, () => new Array(D).fill(null)));
-      }
-      this.grid = kept;
-      for (let y = 0; y < H; y++)
-        for (let x = 0; x < W; x++)
-          for (let z = 0; z < D; z++) {
-            const m = this.grid[y][x][z];
-            if (m) m.userData.targetY = y + 0.5;
-          }
+    for (const [cx, cy, cz] of cells) {
+      const ty = landY + cy;
+      if (ty < 0 || ty >= this.maxLayers) return null;
+      if (!this.isPyramidTierCell(gx + cx, ty, gz + cz)) return null;
+      if (this.grid[ty][gx + cx][gz + cz]) return null;
     }
-    this.checkGameOver();
+    return landY;
   }
 
-  private clearLines(): void {
-    const rows: number[] = [];
-    const cols: number[] = [];
-    for (let z = 0; z < D; z++)
-      if (this.grid[0].every((col) => col[z] !== null)) rows.push(z);
-    for (let x = 0; x < W; x++)
-      if (this.grid[0][x].every((c) => c !== null)) cols.push(x);
-    const cleared = rows.length + cols.length;
-    if (cleared === 0) { this.checkGameOver(); return; }
-    const doomed = new Set<string>();
-    rows.forEach((z) => { for (let x = 0; x < W; x++) doomed.add(`${x},${z}`); });
-    cols.forEach((x) => { for (let z = 0; z < D; z++) doomed.add(`${x},${z}`); });
-    for (const key of doomed) {
-      const [x, z] = key.split(",").map(Number);
-      const mesh = this.grid[0][x][z]!;
-      this.grid[0][x][z] = null;
-      const body = this.world.createRigidBody(
-        RAPIER.RigidBodyDesc.dynamic()
-          .setTranslation(mesh.position.x, mesh.position.y, mesh.position.z)
-          .setLinvel((x - 3.5) * 1.2, 4 + Math.random() * 2, (z - 3.5) * 1.2)
-          .setAngvel({ x: Math.random() * 6 - 3, y: Math.random() * 6 - 3, z: Math.random() * 6 - 3 }),
-      );
-      this.world.createCollider(RAPIER.ColliderDesc.cuboid(0.47, 0.47, 0.47), body);
-      this.falling.push({ mesh, body, life: 2.6 });
-    }
-    this.planes += cleared;
-    this.score += cleared * 80 + (cleared - 1) * 40;
-    this.checkGameOver();
-  }
-
-  private anyFit(): boolean {
-    // Ground-truth brute force: any orientation, any position, cells
-    // in bounds and empty, piece supported from below. No shortcuts.
-    for (const p of this.tray) {
-      if (p.used) continue;
-      for (const cells of this.flat ? flatOrientations(p.cells) : orientations(p.cells)) {
-        for (let bx = 0; bx < W; bx++)
-          for (let bz = 0; bz < D; bz++)
-            for (let by = 0; by < H; by++) {
-              const ok = cells.every(([x, cy, z]) =>
-                bx + x < W && bz + z < D && by + cy < H &&
-                this.grid[by + cy][bx + x][bz + z] === null);
-              if (!ok) continue;
-              const supported = cells.some(([x, cy, z]) =>
-                by + cy === 0 ||
-                this.grid[by + cy - 1][bx + x][bz + z] !== null);
-              if (supported) return true;
-            }
+  private canFitAnywhere(cells: Cell[]): boolean {
+    for (const orient of orientations(cells)) {
+      for (let x = 0; x < this.W; x++) {
+        for (let z = 0; z < this.D; z++) {
+          if (this.dropHeight(orient, x, z) !== null) return true;
+        }
       }
     }
     return false;
   }
 
   private checkGameOver(): void {
-    // Only when an unused piece exists: between trays every piece is
-    // used, and "nothing fits" would be a lie about an empty tray.
-    if (!this.over && this.tray.some((p) => !p.used) && !this.anyFit()) {
-      this.over = true;
-      this.updateHud();
+    // Re-evaluated in both directions: expanding 8→12 on rotation can
+    // un-end a game that no longer fits nowhere; shrinking can end one.
+    const anyFits = this.tray.some((p) => !p.used && this.canFitAnywhere(p.cells));
+    const wasOver = this.over;
+    this.over = !anyFits && !this.won;
+    if (this.over && !wasOver) SFX.gameover();
+  }
+
+  private updateGhost(): void {
+    while (this.ghost.children.length > 0) {
+      const c = this.ghost.children[0] as THREE.Mesh;
+      this.ghost.remove(c);
+      (c.material as THREE.Material).dispose();
     }
-  }
+    const piece = this.tray[this.selected];
+    if (!piece || piece.used || !this.hover || this.over || this.won) return;
 
-  private planeProgress(): number {
-    let best = 0;
-    for (let y = 0; y < H; y++) {
-      let n = 0;
-      for (let x = 0; x < W; x++)
-        for (let z = 0; z < D; z++) if (this.grid[y][x][z]) n++;
-      best = Math.max(best, n);
+    const landY = this.dropHeight(piece.cells, this.hover.x, this.hover.z);
+    const valid = landY !== null;
+    const baseY = landY ?? 0;
+
+    const ghostMat = new THREE.MeshStandardMaterial({
+      color: valid ? 0x38bdf8 : 0xf43f5e,
+      emissive: valid ? 0x38bdf8 : 0xf43f5e,
+      emissiveIntensity: 0.45,
+      transparent: true,
+      opacity: valid ? 0.36 : 0.28,
+      depthWrite: false,
+    });
+
+    for (const [cx, cy, cz] of piece.cells) {
+      const tx = this.hover.x + cx;
+      const tz = this.hover.z + cz;
+      const ty = baseY + cy;
+      if (tx < 0 || tx >= this.W || tz < 0 || tz >= this.D || ty >= this.maxLayers) continue;
+      const m = new THREE.Mesh(this.cubeGeo, ghostMat.clone());
+      m.position.copy(this.worldPos(tx, ty, tz));
+      this.ghost.add(m);
     }
-    return best;
+    ghostMat.dispose();
   }
 
-  private updateHud(): void {
-    const progress = this.planeProgress();
-    const won = this.planes >= this.goalPlanes;
-    this.hud.innerHTML = won
-      ? `LEVEL ${this.level} — ${this.flat ? "GRID" : "BLAST"} COMPLETE<br>Score ${this.score} &nbsp; ${this.flat ? "Lines" : "Planes"} ${this.planes}` +
-        `<br><span>Press Next Level, keeper.</span>`
-      : this.over
-      ? `LEVEL ${this.level} — ${this.flat ? "GRID" : "BLAST"}<br>Score ${this.score} &nbsp; ${this.flat ? "Lines" : "Planes"} ${this.planes}/${this.goalPlanes}` +
-        `<br><span>${this.flat ? "The grid is full" : "The volume is full"}. Press Restart, keeper.</span>`
-      : `LEVEL ${this.level} — ${this.flat ? "GRID" : "BLAST"}<br>Score ${this.score} &nbsp; ${this.flat ? "Lines" : "Planes"} ${this.planes}/${this.goalPlanes}` +
-        `<br><span>${this.flat ? "Clear rows and columns" : `Best plane ${progress}/64`} &nbsp;·&nbsp; click tray piece, hover board, click to drop` +
-        `<br>drag orbit · Q/E turn · WASD/arrows aim · Space place · R rotate · T tip · Tab piece · wheel zoom</span>`;
+  public selectTray(index: number): void {
+    if (this.over || this.won) return;
+    if (index < 0 || index >= this.tray.length) return;
+    if (this.tray[index].used) return;
+    this.selected = index;
+    SFX.uiClick();
+    this.refreshTrayMeshes();
+    this.emitSnapshot();
   }
 
-  private rotate(axis: "y" | "x"): void {
-    if (this.flat && axis === "x") return; // 2D levels stay flat
+  public rotateYaw(dir: 1 | -1 = 1): void {
+    this.rotateAxis('y', dir);
+  }
+
+  public tipPitch(dir: 1 | -1 = 1): void {
+    if (this.over || this.won) return;
     const piece = this.tray[this.selected];
     if (!piece || piece.used) return;
-    piece.cells = piece.cells.map(([x, y, z]): Cell =>
-      axis === "y" ? [z, y, -x] : [x, -z, y],
+
+    const { right, forward } = this.getCameraHorizontalAxes();
+    const primary = rotateCellsAround(piece.cells, right, dir);
+    // If tipping around the camera's right axis leaves the normalized footprint
+    // unchanged (e.g., a bar or domino aligned along that axis), automatically
+    // tip around the perpendicular horizontal axis so Tip always works on tap 1.
+    const nextCells =
+      shapeKey(primary) !== shapeKey(piece.cells)
+        ? primary
+        : rotateCellsAround(piece.cells, forward, dir);
+
+    piece.cells = nextCells;
+    this.buildPieceMesh(piece, 0.56);
+    SFX.tip3d();
+    this.refreshTrayMeshes();
+    this.emitSnapshot();
+  }
+
+  public placeCurrent(): void {
+    this.place();
+  }
+
+  public resetCamera(): void {
+    this.rig.reset();
+  }
+
+  public toggleTopView(): boolean {
+    return this.rig.toggleTopView();
+  }
+
+  public setViewPreset(preset: 'top' | 'side' | 'iso'): void {
+    if (preset === 'top') {
+      this.rig.targetPitch = 1.34;
+      this.rig.targetYaw = 0;
+      this.rig.targetDist = Math.max(15.5, this.W * 1.55);
+    } else if (preset === 'side') {
+      this.rig.targetPitch = 0.25;
+      this.rig.targetDist = 15.8;
+    } else {
+      this.rig.reset();
+    }
+  }
+
+  public orbitCamera(dx: number, dy = 0): void {
+    this.rig.orbit(dx, dy);
+  }
+
+  public snapCameraYaw(rad: number): void {
+    this.rig.snapYaw(rad);
+  }
+
+  public stepCameraYaw(deltaRad: number): void {
+    this.rig.stepYaw(deltaRad);
+  }
+
+  public getCameraYawDegrees(): number {
+    return this.rig.getYawDegrees();
+  }
+
+  public setOrbitVelocity(vx: number, vy: number): void {
+    this.rig.setOrbitVelocity(vx, vy);
+  }
+
+  public setInteractionMode(mode: InteractionMode): void {
+    this.interactionMode = mode;
+    this.dragMode = 'none';
+  }
+
+  public nudgeHover(dx: number, dz: number): void {
+    const piece = this.tray[this.selected];
+    const h = this.hover ?? { x: 3, z: 3 };
+    this.hover = this.clampHoverForPiece(h.x + dx, h.z + dz, piece && !piece.used ? piece : undefined);
+    this.updateGhost();
+  }
+
+  public nudgeCameraRelative(screenRight: number, screenUp: number): void {
+    const forward = new THREE.Vector3();
+    this.rig.camera.getWorldDirection(forward);
+    forward.y = 0;
+    if (forward.lengthSq() < 1e-5) forward.set(0, 0, -1);
+    forward.normalize();
+    const right = new THREE.Vector3().crossVectors(forward, THREE.Object3D.DEFAULT_UP).normalize();
+
+    const move = new THREE.Vector3()
+      .addScaledVector(right, screenRight)
+      .addScaledVector(forward, screenUp);
+    if (move.lengthSq() < 1e-5) return;
+
+    // Snap to dominant grid axis for crisp 1-cell steps aligned to the viewer's camera angle
+    let dx = 0;
+    let dz = 0;
+    if (Math.abs(move.x) >= Math.abs(move.z)) {
+      dx = move.x > 0 ? 1 : -1;
+    } else {
+      dz = move.z > 0 ? 1 : -1;
+    }
+    this.nudgeHover(dx, dz);
+  }
+
+  private centerHover(piece?: TrayPiece): { x: number; z: number } {
+    const active = piece ?? this.tray[this.selected];
+    if (!active) return { x: Math.floor(this.W / 2) - 1, z: Math.floor(this.D / 2) - 1 };
+    const maxOx = Math.max(...active.cells.map((c) => c[0]));
+    const maxOz = Math.max(...active.cells.map((c) => c[2]));
+    return this.clampHoverForPiece(
+      Math.floor((this.W - (maxOx + 1)) / 2),
+      Math.floor((this.D - (maxOz + 1)) / 2),
+      active,
     );
+  }
+
+  private clampHoverForPiece(x: number, z: number, piece: TrayPiece | undefined): { x: number; z: number } {
+    if (!piece) {
+      return {
+        x: THREE.MathUtils.clamp(x, 0, this.W - 1),
+        z: THREE.MathUtils.clamp(z, 0, this.D - 1),
+      };
+    }
+    const maxOx = Math.max(...piece.cells.map((c) => c[0]));
+    const maxOz = Math.max(...piece.cells.map((c) => c[2]));
+    return {
+      x: THREE.MathUtils.clamp(x, 0, this.W - 1 - maxOx),
+      z: THREE.MathUtils.clamp(z, 0, this.D - 1 - maxOz),
+    };
+  }
+
+  private updateHoverFromPointer(
+    e: { clientX: number; clientY: number },
+    clampToBoard: boolean,
+  ): boolean {
+    const el = this.pipeline.renderer.domElement;
+    this.raycaster.setFromCamera(pointerToNdc(e, el, _ndc), this.rig.camera);
+
+    let rawX: number | null = null;
+    let rawZ: number | null = null;
+
+    // Prefer the exact column of any placed block directly under the pointer
+    // so angled cameras don't overshoot behind tall stacks.
+    const placed: THREE.Object3D[] = [];
+    for (let y = 0; y < this.maxLayers; y++) {
+      for (let x = 0; x < this.W; x++) {
+        for (let z = 0; z < this.D; z++) {
+          const m = this.grid[y][x][z];
+          if (m) placed.push(m);
+        }
+      }
+    }
+    if (placed.length > 0) {
+      const hits = this.raycaster.intersectObjects(placed, false);
+      if (hits.length > 0) {
+        const pos = hits[0].object.position;
+        rawX = pos.x + this.W / 2;
+        rawZ = pos.z + this.D / 2;
+      }
+    }
+
+    if (rawX === null || rawZ === null) {
+      if (!this.raycaster.ray.intersectPlane(_boardPlane, _hit)) return false;
+      rawX = _hit.x + this.W / 2;
+      rawZ = _hit.z + this.D / 2;
+    }
+
+    const inside = rawX >= -0.6 && rawX <= this.W + 0.6 && rawZ >= -0.6 && rawZ <= this.D + 0.6;
+    if (!inside && !clampToBoard) return false;
+
+    const piece = this.tray[this.selected];
+    const halfW = piece && !piece.used ? Math.max(...piece.cells.map((c) => c[0])) / 2 : 0;
+    const halfD = piece && !piece.used ? Math.max(...piece.cells.map((c) => c[2])) / 2 : 0;
+    const centeredX = Math.floor(rawX - halfW);
+    const centeredZ = Math.floor(rawZ - halfD);
+    const nextHover = this.clampHoverForPiece(centeredX, centeredZ, piece && !piece.used ? piece : undefined);
+
+    if (nextHover.x !== this.hover?.x || nextHover.z !== this.hover?.z) {
+      this.hover = nextHover;
+      this.updateGhost();
+    }
+    return inside;
+  }
+
+  private hitsBoardVolume(e: { clientX: number; clientY: number }): boolean {
+    const el = this.pipeline.renderer.domElement;
+    this.raycaster.setFromCamera(pointerToNdc(e, el, _ndc), this.rig.camera);
+
+    // Hit ghost piece directly?
+    if (this.ghost.children.length > 0 && this.raycaster.intersectObject(this.ghost, true).length > 0) {
+      return true;
+    }
+    // Hit any placed block inside the volume?
+    const placed: THREE.Object3D[] = [];
+    for (let y = 0; y < this.maxLayers; y++) {
+      for (let x = 0; x < this.W; x++) {
+        for (let z = 0; z < this.D; z++) {
+          const m = this.grid[y][x][z];
+          if (m) placed.push(m);
+        }
+      }
+    }
+    if (placed.length > 0 && this.raycaster.intersectObjects(placed, false).length > 0) {
+      return true;
+    }
+    // Hit the base plane?
+    if (this.raycaster.ray.intersectPlane(_boardPlane, _hit)) {
+      if (_hit.x >= -this.W / 2 - 0.5 && _hit.x <= this.W / 2 + 0.5 && _hit.z >= -this.D / 2 - 0.5 && _hit.z <= this.D / 2 + 0.5) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private getCameraHorizontalAxes(): { right: TipAxis; forward: TipAxis } {
+    const forwardVec = new THREE.Vector3();
+    this.rig.camera.getWorldDirection(forwardVec);
+    forwardVec.y = 0;
+    if (forwardVec.lengthSq() < 1e-5) forwardVec.set(0, 0, -1);
+    forwardVec.normalize();
+    const rightVec = new THREE.Vector3()
+      .crossVectors(forwardVec, THREE.Object3D.DEFAULT_UP)
+      .normalize();
+
+    const snapAxis = (v: THREE.Vector3): TipAxis => {
+      if (Math.abs(v.x) >= Math.abs(v.z)) return v.x >= 0 ? 'x' : '-x';
+      return v.z >= 0 ? 'z' : '-z';
+    };
+    const right = snapAxis(rightVec);
+    const forward: TipAxis = right === 'x' || right === '-x'
+      ? (forwardVec.z >= 0 ? 'z' : '-z')
+      : (forwardVec.x >= 0 ? 'x' : '-x');
+    return { right, forward };
+  }
+
+  private rotateAxis(axis: 'y' | 'x', dir: 1 | -1 = 1): void {
+    if (this.over || this.won) return;
+    const piece = this.tray[this.selected];
+    if (!piece || piece.used) return;
+    piece.cells = piece.cells.map(([x, y, z]): Cell => {
+      if (axis === 'y') {
+        return dir > 0 ? [-z, y, x] : [z, y, -x];
+      }
+      return dir > 0 ? [x, -z, y] : [x, z, -y];
+    });
     normalize(piece.cells);
-    this.buildPieceMesh(piece, 0.62);
-    this.refreshTray();
+    this.buildPieceMesh(piece, 0.56);
+    if (axis === 'y') SFX.rotate3d();
+    else SFX.tip3d();
+    this.refreshTrayMeshes();
+    this.emitSnapshot();
+  }
+
+  private place(): void {
+    if (this.over || this.won) return;
+    const piece = this.tray[this.selected];
+    if (!piece || piece.used || !this.hover) return;
+    const landY = this.dropHeight(piece.cells, this.hover.x, this.hover.z);
+    if (landY === null) return;
+
+    const mat = this.makeMaterial(piece.material, piece.hue);
+    for (const [cx, cy, cz] of piece.cells) {
+      const tx = this.hover.x + cx;
+      const ty = landY + cy;
+      const tz = this.hover.z + cz;
+      const mesh = new THREE.Mesh(this.cubeGeo, mat);
+      const target = this.worldPos(tx, ty, tz);
+      mesh.position.set(target.x, target.y + 3.2, target.z);
+      mesh.userData.targetY = target.y;
+      mesh.castShadow = !this.pipeline.isSoftwareGl;
+      mesh.receiveShadow = true;
+      this.scene.add(mesh);
+      this.grid[ty][tx][tz] = mesh;
+    }
+
+    piece.used = true;
+    this.score += piece.cells.length * 10;
+    SFX.place3d();
+
+    const cleared = this.clearFullPlanes();
+    if (cleared > 0) this.applyPlaneClears(cleared);
+
+    if (this.tray.every((p) => p.used)) {
+      this.dealTray();
+    } else {
+      const nextOpen = this.tray.findIndex((p) => !p.used);
+      if (nextOpen >= 0) this.selected = nextOpen;
+      this.hover = this.centerHover(this.tray[this.selected]);
+      this.refreshTrayMeshes();
+      this.checkGameOver();
+    }
+    this.emitSnapshot();
+  }
+
+  private applyPlaneClears(cleared: number): void {
+    this.planes += cleared;
+    this.score += cleared * (this.W * this.D * 10) * cleared;
+    SFX.blastPlane(cleared);
+    this.callbacks.onPlaneBlast?.(cleared, this.score);
+    if (this.planes >= this.goalPlanes && !this.won) {
+      this.won = true;
+      this.over = false;
+      SFX.stageClear();
+      this.callbacks.onWin?.(this.score, this.planes);
+    }
+  }
+
+  private clearFullPlanes(): number {
+    const fullYs: number[] = [];
+    for (let y = 0; y < this.maxLayers; y++) {
+      let count = 0;
+      for (let x = 0; x < this.W; x++) {
+        for (let z = 0; z < this.D; z++) {
+          if (this.grid[y][x][z]) count++;
+        }
+      }
+      if (count === this.layerCapacity(y)) fullYs.push(y);
+    }
+    if (fullYs.length === 0) return 0;
+
+    // Launch cleared cubes outward with Rapier physics debris
+    for (const y of fullYs) {
+      for (let x = 0; x < this.W; x++) {
+        for (let z = 0; z < this.D; z++) {
+          const mesh = this.grid[y][x][z];
+          if (!mesh) continue;
+          this.grid[y][x][z] = null;
+          const body = this.world.createRigidBody(
+            RAPIER.RigidBodyDesc.dynamic()
+              .setTranslation(mesh.position.x, mesh.position.y, mesh.position.z)
+              .setLinvel((x - this.W / 2 + 0.5) * 2.2, 5 + Math.random() * 4, (z - this.D / 2 + 0.5) * 2.2)
+              .setAngvel({
+                x: Math.random() * 8 - 4,
+                y: Math.random() * 8 - 4,
+                z: Math.random() * 8 - 4,
+              }),
+          );
+          this.world.createCollider(RAPIER.ColliderDesc.cuboid(0.45, 0.45, 0.45), body);
+          this.debris.push({ mesh, body, life: 2.3 });
+        }
+      }
+    }
+
+    // In Pyramid mode, clearing a tier leaves other tiers in place so geometry stays valid.
+    if (this.arenaShape === 'cube') {
+      const survivors: (THREE.Mesh | null)[][][] = [];
+      for (let y = 0; y < this.maxLayers; y++) {
+        if (!fullYs.includes(y)) survivors.push(this.grid[y]);
+      }
+      while (survivors.length < this.maxLayers) {
+        survivors.push(
+          Array.from({ length: this.W }, () => new Array<THREE.Mesh | null>(this.D).fill(null)),
+        );
+      }
+      this.grid = survivors;
+      for (let y = 0; y < this.maxLayers; y++) {
+        for (let x = 0; x < this.W; x++) {
+          for (let z = 0; z < this.D; z++) {
+            const m = this.grid[y][x][z];
+            if (m) m.userData.targetY = y + 0.5;
+          }
+        }
+      }
+    }
+    return fullYs.length;
+  }
+
+  private emitSnapshot(): void {
+    const layerCounts: number[] = [];
+    const layerCapacities: number[] = [];
+    const layerLabels: string[] = [];
+    let bestPct = -1;
+    let bestPlaneCells = 0;
+    let bestCapacity = this.W * this.D;
+
+    for (let y = 0; y < this.maxLayers; y++) {
+      let c = 0;
+      for (let x = 0; x < this.W; x++) {
+        for (let z = 0; z < this.D; z++) {
+          if (this.grid[y][x][z]) c++;
+        }
+      }
+      const cap = this.layerCapacity(y);
+      layerCounts.push(c);
+      layerCapacities.push(cap);
+      layerLabels.push(`${this.arenaShape === 'pyramid' ? 'T' : 'L'}${y + 1}`);
+      const pct = c / Math.max(1, cap);
+      if (pct > bestPct) {
+        bestPct = pct;
+        bestPlaneCells = c;
+        bestCapacity = cap;
+      }
+    }
+
+    this.callbacks.onSnapshot({
+      arenaShape: this.arenaShape,
+      dimensionsLabel:
+        this.arenaShape === 'pyramid'
+          ? '8×8 base · 4 tiers'
+          : `${this.W}×${this.D}×${this.maxLayers}`, 
+      score: this.score,
+      planes: this.planes,
+      goalPlanes: this.goalPlanes,
+      bestPlaneCells,
+      planeCapacity: bestCapacity,
+      unitLabel: this.arenaShape === 'pyramid' ? 'Tiers' : 'Planes',
+      layerCounts,
+      layerCapacities,
+      layerLabels,
+      tray: this.tray.map((p) => {
+        const seen = new Set<string>();
+        const footprint2d: Array<[number, number]> = [];
+        let maxY = 0;
+        for (const [cx, cy, cz] of p.cells) {
+          if (cy > maxY) maxY = cy;
+          const k = `${cx},${cz}`;
+          if (!seen.has(k)) {
+            seen.add(k);
+            footprint2d.push([cx, cz]);
+          }
+        }
+        return {
+          name: p.name,
+          label: p.label,
+          cellCount: p.cells.length,
+          material: p.material,
+          accentHex:
+            p.material === 'energy'
+              ? `#${p.hue.toString(16).padStart(6, '0')}`
+              : MATERIAL_META[p.material].swatch,
+          used: p.used,
+          footprint2d,
+          isTall: maxY > 0,
+        };
+      }),
+      selected: this.selected,
+      won: this.won,
+      over: this.over,
+    });
   }
 
   private bindInput(): void {
-    const el = this.renderer.domElement;
-    el.addEventListener("pointermove", (e) => {
-      if (this.orbiting) {
-        this.rig.orbit(e.clientX - this.lastX, e.clientY - this.lastY);
-      } else {
-        this.raycaster.setFromCamera(
-          new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1),
-          this.rig.camera,
-        );
-        const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
-        const hit = new THREE.Vector3();
-        if (this.raycaster.ray.intersectPlane(plane, hit)) {
-          const x = Math.floor(hit.x + W / 2);
-          const z = Math.floor(hit.z + D / 2);
-          this.hover = x >= 0 && x < W && z >= 0 && z < D ? { x, z } : null;
-          this.updateGhost();
+    const el = this.pipeline.renderer.domElement;
+    const sig = this.abort.signal;
+    let downX = 0;
+    let downY = 0;
+    let activePointerId: number | null = null;
+    let pendingTrayIndex: number | null = null;
+
+    el.addEventListener(
+      'pointerdown',
+      (e) => {
+        try {
+          el.setPointerCapture(e.pointerId);
+        } catch {
+          // Safe fallback if synthetic pointer
         }
-      }
-      this.lastX = e.clientX;
-      this.lastY = e.clientY;
-    }, { signal: this.abort.signal });
-    let downX = 0, downY = 0;
-    el.addEventListener("pointerdown", (e) => {
-      this.lastX = downX = e.clientX;
-      this.lastY = downY = e.clientY;
-      if (e.button === 2 || e.button === 1) { this.orbiting = true; return; }
-      this.orbiting = true; // left-drag orbits; a clean click places
-      // Tray pick: raycast against tray groups.
-      this.raycaster.setFromCamera(
-        new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1),
-        this.rig.camera,
-      );
-      for (let i = 0; i < this.tray.length; i++) {
-        if (this.tray[i].used) continue;
-        if (this.raycaster.intersectObject(this.tray[i].group, true).length > 0) {
-          this.selected = i;
-          this.refreshTray();
+        this.pinch.down(e.pointerId, e.clientX, e.clientY);
+
+        // Two-finger gesture immediately switches to pinch-zoom (and pan in orbit mode)
+        if (this.pinch.count >= 2) {
+          this.dragMode = 'none';
+          this.pendingPlace = false;
+          pendingTrayIndex = null;
+          activePointerId = null;
           return;
         }
-      }
-      this.pendingPlace = true;
-    }, { signal: this.abort.signal });
-    addEventListener("pointerup", (e) => {
-      const dragged = Math.hypot(e.clientX - downX, e.clientY - downY) > 6;
-      if (this.pendingPlace && !dragged) this.place();
-      this.pendingPlace = false;
-      this.orbiting = false;
-    }, { signal: this.abort.signal });
-    el.addEventListener("contextmenu", (e) => e.preventDefault(), { signal: this.abort.signal });
-    addEventListener("wheel", (e) => this.rig.zoom(e.deltaY > 0 ? 1.1 : 0.9), { passive: true, signal: this.abort.signal });
-    addEventListener("keydown", (e) => {
-      const k = e.key.toLowerCase();
-      if (k === "r") this.rotate("y");
-      if (k === "t") this.rotate("x");
-      if (k === "q") this.rig.orbit(-60, 0);
-      if (k === "e") this.rig.orbit(60, 0);
-      if (k === " " || k === "enter") { e.preventDefault(); this.place(); }
-      if (k === "tab") {
-        e.preventDefault();
-        const open = this.tray.map((p, i) => (p.used ? -1 : i)).filter((i) => i >= 0);
-        if (open.length) {
-          this.selected = open[(open.indexOf(this.selected) + 1) % open.length];
-          this.refreshTray();
+
+        activePointerId = e.pointerId;
+        this.lastX = downX = e.clientX;
+        this.lastY = downY = e.clientY;
+        this.selectedFromTrayDown = false;
+        this.pendingPlace = false;
+        pendingTrayIndex = null;
+
+        // Right or middle mouse button always orbits
+        if (e.button === 2 || e.button === 1) {
+          this.dragMode = 'orbit';
+          return;
         }
-      }
-      const moves: Record<string, [number, number]> = {
-        arrowleft: [-1, 0], a: [-1, 0], arrowright: [1, 0], d: [1, 0],
-        arrowup: [0, -1], w: [0, -1], arrowdown: [0, 1], s: [0, 1],
-      };
-      if (moves[k]) {
-        e.preventDefault();
-        const h = this.hover ?? { x: 3, z: 3 };
-        this.hover = {
-          x: Math.min(W - 1, Math.max(0, h.x + moves[k][0])),
-          z: Math.min(D - 1, Math.max(0, h.z + moves[k][1])),
-        };
-        this.updateGhost();
-      }
-      if (e.key === "1" || e.key === "2" || e.key === "3") {
-        const i = Number(e.key) - 1;
-        if (!this.tray[i]?.used) { this.selected = i; this.refreshTray(); }
-      }
-    }, { signal: this.abort.signal });
-    this.host.bar.querySelectorAll<HTMLButtonElement>("button").forEach((b) =>
-      b.addEventListener("click", () => {
-        const kind = b.dataset.kind!;
-        if (kind === "rotate") this.rotate("y");
-        else if (kind === "tip") this.rotate("x");
-        else if (kind === "newgame") this.host.restart();
-        else if (kind === "next") this.host.navigate("levels", this.level + 1);
-        else if (kind === "playground") this.host.navigate("playground");
-      }, { signal: this.abort.signal }),
+
+        // Dedicated Orbit mode (default): canvas drag strictly orbits the environment.
+        // Tapping a 3D tray piece still selects it on pointerup without hijacking drags.
+        if (this.interactionMode === 'orbit') {
+          this.raycaster.setFromCamera(pointerToNdc(e, el, _ndc), this.rig.camera);
+          for (let i = 0; i < this.tray.length; i++) {
+            if (this.tray[i].used) continue;
+            if (this.raycaster.intersectObject(this.tray[i].group, true).length > 0) {
+              pendingTrayIndex = i;
+              break;
+            }
+          }
+          this.dragMode = 'orbit';
+          return;
+        }
+
+        // Dedicated Piece mode: canvas drag strictly moves the piece (never orbits).
+        this.raycaster.setFromCamera(pointerToNdc(e, el, _ndc), this.rig.camera);
+        for (let i = 0; i < this.tray.length; i++) {
+          if (this.tray[i].used) continue;
+          if (this.raycaster.intersectObject(this.tray[i].group, true).length > 0) {
+            this.selectTray(i);
+            this.selectedFromTrayDown = true;
+            this.dragMode = 'piece';
+            return;
+          }
+        }
+
+        this.dragMode = 'piece';
+        this.pendingPlace = this.hitsBoardVolume(e);
+        this.updateHoverFromPointer(e, true);
+      },
+      { signal: sig },
     );
-    addEventListener("resize", () => {
-      this.rig.resize(innerWidth / innerHeight);
-      this.renderer.setSize(innerWidth, innerHeight);
-      this.composer.setSize(innerWidth, innerHeight);
-    }, { signal: this.abort.signal });
+
+    el.addEventListener(
+      'pointermove',
+      (e) => {
+        const pinchDelta = this.pinch.move(e.pointerId, e.clientX, e.clientY);
+        if (pinchDelta) {
+          if (pinchDelta.zoomFactor !== 1) {
+            this.rig.zoomImmediate(pinchDelta.zoomFactor);
+          }
+          if (
+            this.interactionMode === 'orbit' &&
+            (Math.abs(pinchDelta.dx) > 0.2 || Math.abs(pinchDelta.dy) > 0.2)
+          ) {
+            this.rig.orbit(pinchDelta.dx * 0.65, pinchDelta.dy * 0.65);
+          }
+          return;
+        }
+
+        if (this.dragMode === 'orbit' && e.pointerId === activePointerId) {
+          this.rig.orbit(e.clientX - this.lastX, e.clientY - this.lastY);
+        } else if (this.dragMode === 'piece' && e.pointerId === activePointerId) {
+          this.updateHoverFromPointer(e, true);
+        } else if (
+          this.interactionMode === 'piece' &&
+          e.pointerType === 'mouse' &&
+          e.buttons === 0
+        ) {
+          this.updateHoverFromPointer(e, false);
+        }
+        this.lastX = e.clientX;
+        this.lastY = e.clientY;
+      },
+      { signal: sig },
+    );
+
+    const endPointer = (e: PointerEvent) => {
+      this.pinch.up(e.pointerId);
+      if (e.pointerId === activePointerId) {
+        const dist = Math.hypot(e.clientX - downX, e.clientY - downY);
+        const dragged = dist > 10;
+        if (pendingTrayIndex !== null && !dragged) {
+          this.selectTray(pendingTrayIndex);
+        } else if (this.pendingPlace && !dragged && !this.selectedFromTrayDown) {
+          this.place();
+        }
+        this.pendingPlace = false;
+        this.selectedFromTrayDown = false;
+        pendingTrayIndex = null;
+        this.dragMode = 'none';
+        activePointerId = null;
+      }
+      if (this.pinch.count === 0) {
+        this.dragMode = 'none';
+        this.pendingPlace = false;
+        pendingTrayIndex = null;
+      }
+    };
+
+    el.addEventListener('pointerup', endPointer, { signal: sig });
+    el.addEventListener('pointercancel', endPointer, { signal: sig });
+
+    el.addEventListener('contextmenu', (e) => e.preventDefault(), { signal: sig });
+    el.addEventListener(
+      'wheel',
+      (e) => {
+        e.preventDefault();
+        this.rig.zoom(e.deltaY > 0 ? 1.1 : 0.9);
+      },
+      { passive: false, signal: sig },
+    );
+
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+        const k = e.key.toLowerCase();
+        if (k === 'r') this.rotateYaw();
+        else if (k === 't') this.tipPitch();
+        else if (k === 'q') this.rig.orbit(-55, 0);
+        else if (k === 'e') this.rig.orbit(55, 0);
+        else if (k === ' ' || k === 'enter') {
+          e.preventDefault();
+          this.place();
+        } else if (k === 'tab') {
+          e.preventDefault();
+          const open = this.tray.map((p, i) => (p.used ? -1 : i)).filter((i) => i >= 0);
+          if (open.length > 0) {
+            this.selectTray(open[(open.indexOf(this.selected) + 1) % open.length]);
+          }
+        } else if (k === '1' || k === '2' || k === '3') {
+          this.selectTray(Number(k) - 1);
+        } else {
+          const moves: Record<string, [number, number]> = {
+            arrowleft: [-1, 0], a: [-1, 0],
+            arrowright: [1, 0], d: [1, 0],
+            arrowup: [0, 1], w: [0, 1],
+            arrowdown: [0, -1], s: [0, -1],
+          };
+          if (moves[k]) {
+            e.preventDefault();
+            this.nudgeCameraRelative(moves[k][0], moves[k][1]);
+          }
+        }
+      },
+      { signal: sig },
+    );
+  }
+
+  private handleResize(): void {
+    const w = Math.max(this.container.clientWidth, 1);
+    const h = Math.max(this.container.clientHeight, 1);
+    this.rig.resize(w / h);
+    this.pipeline.resize(w, h);
   }
 
   run(): void {
-    const animate = () => {
+    const tick = () => {
       if (this.disposed) return;
-      this.raf = requestAnimationFrame(animate);
       const dt = Math.min(this.clock.getDelta(), 1 / 30);
-      // Settle animations for placed/collapsed cubes.
-      for (let y = 0; y < H; y++)
-        for (let x = 0; x < W; x++)
-          for (let z = 0; z < D; z++) {
+      this.rig.step(dt);
+
+      // Smoothly settle placed/collapsed cubes
+      for (let y = 0; y < this.maxLayers; y++) {
+        for (let x = 0; x < this.W; x++) {
+          for (let z = 0; z < this.D; z++) {
             const m = this.grid[y][x][z];
             if (m && m.userData.targetY !== undefined) {
-              m.position.y += (m.userData.targetY - m.position.y) * Math.min(1, dt * 10);
+              m.position.y = THREE.MathUtils.damp(m.position.y, m.userData.targetY, 12, dt);
             }
           }
-      // Physics burst debris.
-      this.world.timestep = dt;
-      this.world.step();
-      this.falling = this.falling.filter((f) => {
-        f.life -= dt;
-        const p = f.body.translation();
-        const q = f.body.rotation();
-        f.mesh.position.set(p.x, p.y, p.z);
-        f.mesh.quaternion.set(q.x, q.y, q.z, q.w);
-        if (f.life <= 0) {
-          this.scene.remove(f.mesh);
-          this.world.removeRigidBody(f.body);
-          return false;
         }
-        return true;
-      });
-      // Tray pieces idle-bob.
+      }
+
+      // Physics debris burst
+      if (this.debris.length > 0) {
+        this.world.timestep = dt;
+        this.world.step();
+        this.debris = this.debris.filter((f) => {
+          f.life -= dt;
+          const p = f.body.translation();
+          const q = f.body.rotation();
+          f.mesh.position.set(p.x, p.y, p.z);
+          f.mesh.quaternion.set(q.x, q.y, q.z, q.w);
+          if (f.life <= 0) {
+            this.scene.remove(f.mesh);
+            this.world.removeRigidBody(f.body);
+            return false;
+          }
+          return true;
+        });
+      }
+
+      // Gentle idle sway on unused tray pieces
       const t = performance.now() / 1000;
       this.tray.forEach((p, i) => {
-        if (!p.used) p.group.rotation.y = Math.sin(t * 0.7 + i) * 0.25;
+        if (!p.used) p.group.rotation.y = Math.sin(t * 0.8 + i * 1.4) * 0.24;
       });
-      this.quality.tick();
-      this.composer.render();
+
+      this.pipeline.render(this.scene, this.rig.camera);
+      scheduleNextFrame(
+        this.pipeline.renderer,
+        this.pipeline.isSoftwareGl,
+        tick,
+        (id, isTimeout) => {
+          this.loopId = id;
+          this.loopIsTimeout = isTimeout;
+        },
+      );
     };
-    animate();
+    tick();
   }
+
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    cancelAnimationFrame(this.raf);
+    if (this.loopIsTimeout) clearTimeout(this.loopId);
+    else cancelAnimationFrame(this.loopId);
     this.abort.abort();
-    this.scene.traverse((o) => {
-      const mesh = o as THREE.Mesh;
-      mesh.geometry?.dispose?.();
-      const mat = mesh.material as THREE.Material | THREE.Material[] | undefined;
-      if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
-      else mat?.dispose?.();
-    });
-    this.composer.dispose?.();
-    this.renderer.dispose();
-    this.renderer.domElement.remove();
+    this.resizeObserver.disconnect();
+    this.cubeGeo.dispose();
+    this.pipeline.dispose();
     this.world.free();
   }
+}
+
+type TipAxis = 'x' | '-x' | 'z' | '-z';
+
+function rotateCellsAround(cells: Cell[], axis: TipAxis, dir: 1 | -1): Cell[] {
+  const effective = axis.startsWith('-') ? -dir : dir;
+  const isX = axis === 'x' || axis === '-x';
+  const out = cells.map(([x, y, z]): Cell => {
+    if (isX) return effective > 0 ? [x, -z, y] : [x, z, -y];
+    return effective > 0 ? [-y, x, z] : [y, -x, z];
+  });
+  normalize(out);
+  return out;
+}
+
+function shapeKey(cells: Cell[]): string {
+  const copy = cells.map((c) => [...c] as Cell);
+  normalize(copy);
+  return copy.map((c) => c.join(',')).sort().join(';');
 }
 
 function normalize(cells: Cell[]): void {
   const minX = Math.min(...cells.map((c) => c[0]));
   const minY = Math.min(...cells.map((c) => c[1]));
   const minZ = Math.min(...cells.map((c) => c[2]));
-  for (const c of cells) { c[0] -= minX; c[1] -= minY; c[2] -= minZ; }
+  for (const c of cells) {
+    c[0] -= minX;
+    c[1] -= minY;
+    c[2] -= minZ;
+  }
 }
 
-/** All 24 rotations of a cell set, deduplicated. */
 function orientations(cells: Cell[]): Cell[][] {
   const seen = new Set<string>();
   const out: Cell[][] = [];
@@ -661,25 +1355,13 @@ function orientations(cells: Cell[]): Cell[][] {
     for (let j = 0; j < 4; j++) {
       const copy = current.map((c) => [...c] as Cell);
       normalize(copy);
-      const key = copy.map((c) => c.join(",")).sort().join(";");
-      if (!seen.has(key)) { seen.add(key); out.push(copy); }
+      const key = copy.map((c) => c.join(',')).sort().join(';');
+      if (!seen.has(key)) {
+        seen.add(key);
+        out.push(copy);
+      }
       current = current.map(([x, y, z]): Cell => [x, -z, y]);
     }
-    current = current.map(([x, y, z]): Cell => [z, y, -x]);
-  }
-  return out;
-}
-
-/** Flat yaw-only rotations for the 2D grid levels. */
-function flatOrientations(cells: Cell[]): Cell[][] {
-  const seen = new Set<string>();
-  const out: Cell[][] = [];
-  let current = cells.map((c) => [...c] as Cell);
-  for (let i = 0; i < 4; i++) {
-    const copy = current.map((c) => [...c] as Cell);
-    normalize(copy);
-    const key = copy.map((c) => c.join(",")).sort().join(";");
-    if (!seen.has(key)) { seen.add(key); out.push(copy); }
     current = current.map(([x, y, z]): Cell => [z, y, -x]);
   }
   return out;

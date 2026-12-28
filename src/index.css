@@ -1,117 +1,210 @@
 @import "tailwindcss";
 
-    :root {
-      --bg-deep: #0b0f17;
-      --bg-panel: #131926;
-      --bg-board: #0f141f;
-      --border-subtle: rgba(148, 163, 184, 0.14);
-    }
+:root {
+  --bg-deep: #090d16;
+  --bg-surface: #111827;
+  --bg-elevated: #172033;
+  --bg-board: #0d1320;
+  --border-hairline: rgba(148, 163, 184, 0.14);
+  --border-strong: rgba(148, 163, 184, 0.24);
+  --text-primary: #f1f5f9;
+  --text-secondary: #94a3b8;
+  --accent-sky: #38bdf8;
+  --accent-amber: #f59e0b;
+  --font-display: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
 
-    * {
-      box-sizing: border-box;
-      -webkit-tap-highlight-color: transparent;
-      user-select: none;
-    }
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
 
-    html, body, #root {
-      height: 100%;
-      margin: 0;
-      padding: 0;
-      background: radial-gradient(circle at 50% 0%, #1a2335 0%, #0b0f17 65%);
-      color: #e2e8f0;
-      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      overflow: hidden;
-    }
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background: radial-gradient(circle at 50% -10%, #162238 0%, #090d16 62%);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  overflow: hidden;
+  user-select: none;
+}
 
-    /* 3D bevelled block aesthetic */
-    .block-cell {
-      border-radius: 3px;
-      position: relative;
-      transition: transform 80ms ease, filter 120ms ease;
-    }
+.font-display {
+  font-family: var(--font-display);
+}
 
-    .block-filled {
-      box-shadow:
-        inset 0 2px 1px rgba(255, 255, 255, 0.42),
-        inset 2px 0 1px rgba(255, 255, 255, 0.22),
-        inset 0 -2px 2px rgba(0, 0, 0, 0.45),
-        inset -2px 0 2px rgba(0, 0, 0, 0.32),
-        0 1px 2px rgba(0, 0, 0, 0.45);
-    }
+.font-mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
 
-    .block-filled::after {
-      content: "";
-      position: absolute;
-      inset: 22%;
-      border-radius: 1px;
-      background: linear-gradient(135deg, rgba(255,255,255,0.28) 0%, rgba(255,255,255,0.02) 100%);
-      pointer-events: none;
-    }
+/* Tactile beveled 2D blocks */
+.block-cell {
+  border-radius: 3px;
+  position: relative;
+  transition: transform 80ms ease, filter 120ms ease;
+}
 
-    .block-ghost-outline {
-      background: rgba(255, 255, 255, 0.04);
-      border: 1.5px dashed rgba(226, 232, 240, 0.45);
-      box-shadow: inset 0 0 6px rgba(255, 255, 255, 0.08);
-    }
+.block-filled {
+  box-shadow:
+    inset 0 2px 1px rgba(255, 255, 255, 0.42),
+    inset 2px 0 1px rgba(255, 255, 255, 0.22),
+    inset 0 -2px 2px rgba(0, 0, 0, 0.45),
+    inset -2px 0 2px rgba(0, 0, 0, 0.32),
+    0 1px 2px rgba(0, 0, 0, 0.45);
+}
 
-    .block-ghost-solid {
-      opacity: 0.28;
-      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2);
-    }
+.block-filled::after {
+  content: "";
+  position: absolute;
+  inset: 22%;
+  border-radius: 1px;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0.02) 100%);
+  pointer-events: none;
+}
 
-    @keyframes lineClearFlash {
-      0% { filter: brightness(2.6); transform: scaleY(1); opacity: 1; }
-      45% { filter: brightness(3.2); transform: scaleY(1.08); opacity: 0.95; }
-      100% { filter: brightness(1); transform: scaleY(0.1); opacity: 0; }
-    }
+.block-ghost-outline {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1.5px dashed rgba(226, 232, 240, 0.45);
+  box-shadow: inset 0 0 6px rgba(255, 255, 255, 0.08);
+}
 
-    .clearing-row {
-      animation: lineClearFlash 260ms ease-out forwards;
-      z-index: 10;
-    }
+.block-ghost-solid {
+  opacity: 0.28;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2);
+}
 
-    @keyframes boardPop {
-      0% { transform: scale(1); }
-      50% { transform: scale(1.012); }
-      100% { transform: scale(1); }
-    }
+@keyframes lineClearFlash {
+  0% {
+    filter: brightness(2.4);
+    transform: scaleY(1);
+    opacity: 1;
+  }
+  45% {
+    filter: brightness(3);
+    transform: scaleY(1.06);
+    opacity: 0.95;
+  }
+  100% {
+    filter: brightness(1);
+    transform: scaleY(0.1);
+    opacity: 0;
+  }
+}
 
-    .board-pop {
-      animation: boardPop 140ms ease-out;
-    }
+.clearing-row {
+  animation: lineClearFlash 260ms ease-out forwards;
+  z-index: 10;
+}
 
-    @keyframes toastSlide {
-      0% { transform: translate(-50%, -18px); opacity: 0; }
-      15% { transform: translate(-50%, 0); opacity: 1; }
-      85% { transform: translate(-50%, 0); opacity: 1; }
-      100% { transform: translate(-50%, -14px); opacity: 0; }
-    }
+@keyframes boardPop {
+  0% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.01);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
 
-    .toast-anim {
-      animation: toastSlide 3.1s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-    }
+.board-pop {
+  animation: boardPop 140ms ease-out;
+}
 
-    .board-grid-bg {
-      background-image:
-        linear-gradient(to right, rgba(148, 163, 184, 0.055) 1px, transparent 1px),
-        linear-gradient(to bottom, rgba(148, 163, 184, 0.055) 1px, transparent 1px);
-      background-size: 10% 5%;
-    }
+@keyframes toastSlide {
+  0% {
+    transform: translate(-50%, -18px);
+    opacity: 0;
+  }
+  12% {
+    transform: translate(-50%, 0);
+    opacity: 1;
+  }
+  86% {
+    transform: translate(-50%, 0);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-50%, -14px);
+    opacity: 0;
+  }
+}
 
-    .glass-panel {
-      background: linear-gradient(180deg, rgba(22, 30, 46, 0.92) 0%, rgba(14, 19, 30, 0.94) 100%);
-      border: 1px solid var(--border-subtle);
-      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255,255,255,0.06);
-    }
+.toast-anim {
+  animation: toastSlide 3.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
 
-    .btn-tactile {
-      background: linear-gradient(180deg, rgba(39, 51, 74, 0.95) 0%, rgba(24, 32, 48, 0.98) 100%);
-      border: 1px solid rgba(148, 163, 184, 0.22);
-      box-shadow: 0 3px 0 rgba(8, 11, 18, 0.9), inset 0 1px 0 rgba(255,255,255,0.12);
-      transition: transform 60ms ease, box-shadow 60ms ease, background 120ms ease;
-    }
+.board-grid-bg {
+  background-image:
+    linear-gradient(to right, rgba(148, 163, 184, 0.055) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.055) 1px, transparent 1px);
+  background-size: 10% 5%;
+}
 
-    .btn-tactile:active {
-      transform: translateY(2px);
-      box-shadow: 0 1px 0 rgba(8, 11, 18, 0.9), inset 0 1px 0 rgba(255,255,255,0.08);
-    }
+/* Structural panels — solid/translucent without backdrop-filter over WebGL */
+.surface-panel {
+  background: linear-gradient(180deg, rgba(20, 28, 44, 0.96) 0%, rgba(13, 19, 31, 0.98) 100%);
+  border: 1px solid var(--border-hairline);
+}
+
+.surface-dock {
+  background: rgba(12, 18, 30, 0.94);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
+}
+
+.btn-tactile {
+  background: linear-gradient(180deg, #1f2b42 0%, #151e30 100%);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  box-shadow: 0 2px 0 rgba(5, 8, 14, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  transition: transform 80ms cubic-bezier(0.16, 1, 0.3, 1), background-color 140ms ease, border-color 140ms ease;
+}
+
+.btn-tactile:hover {
+  border-color: rgba(148, 163, 184, 0.38);
+  background: linear-gradient(180deg, #273652 0%, #1a253b 100%);
+}
+
+.btn-tactile:active {
+  transform: translateY(1px);
+  box-shadow: 0 1px 0 rgba(5, 8, 14, 0.9);
+}
+
+.btn-primary {
+  background: linear-gradient(180deg, #f59e0b 0%, #d97706 100%);
+  color: #090d16;
+  border: 1px solid rgba(253, 224, 71, 0.35);
+  box-shadow: 0 2px 0 rgba(120, 53, 15, 0.8), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  transition: transform 80ms cubic-bezier(0.16, 1, 0.3, 1), filter 140ms ease;
+}
+
+.btn-primary:hover {
+  filter: brightness(1.06);
+}
+
+.btn-primary:active {
+  transform: translateY(1px);
+}
+
+.geo-canvas-host canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
