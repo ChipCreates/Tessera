@@ -8,7 +8,6 @@ import {
   STORAGE_KEY_SETTINGS,
   STORAGE_KEY_STATS,
   type AppSection,
-  type GeoSection,
   type ModeKey,
   type ThreeDRecords,
 } from './game/engine';
@@ -21,9 +20,10 @@ import {
   type BindingMap,
 } from './game/bindings';
 import { storageGet, storageSet } from './game/storage';
+import { BLAST_LEVELS, GEO_CHALLENGES, TOWER_LEVELS } from './game/levels';
 import { FallingBoard, type GhostMode } from './components/FallingBoard';
 // Campaign and Geo are code-split so Classic first paint stays light;
-// Three.js/Rapier only download behind the Campaign 3D stages / Geo door.
+// Three.js/Rapier only download behind the Campaign 3D stages / Blast / Tower / Geo.
 const CampaignView = lazy(() =>
   import('./components/CampaignView').then((m) => ({ default: m.CampaignView })),
 );
@@ -44,23 +44,19 @@ interface PersistedSettings {
   musicVolume?: number;
 }
 
-// Hierarchy (locked 2026-12-27, reaffirmed 2026-12-28): Classic and
-// Campaign up front; Geo is the subordinate sandbox behind ONE door —
-// Blast / Tower / playground are sections inside it, not top-level peers.
+// Progression (Chip, 2026-12-28, superseding the Geo-door folding):
+// Classic -> Campaign -> Blast -> Tower -> Geo. Geo is the last stop,
+// the playground/sandbox segment.
 const NAV_ITEMS: Array<{ key: AppSection; label: string }> = [
   { key: 'classic', label: 'Classic' },
   { key: 'campaign', label: 'Campaign' },
-  { key: 'geo', label: 'Geo Sandbox' },
-];
-
-const GEO_ITEMS: Array<{ key: GeoSection; label: string }> = [
   { key: 'blast', label: 'Blast' },
   { key: 'tower', label: 'Tower' },
-  { key: 'sandbox', label: 'Playground' },
+  { key: 'geo', label: 'Geo' },
 ];
 
 /** Visible build marker so a merged build is never mistaken for a stale one. */
-export const BUILD_MARKER = 'merged build 2026-12-28 · chiptune';
+export const BUILD_MARKER = 'merged build 2026-12-28 · levels';
 
 const SectionLoading: React.FC<{ label: string }> = ({ label }) => (
   <div className="w-full h-full flex items-center justify-center bg-[#070b14] text-slate-300">
@@ -71,13 +67,40 @@ const SectionLoading: React.FC<{ label: string }> = ({ label }) => (
   </div>
 );
 
+const LevelBar: React.FC<{
+  label: string; count: number; current: number; highest: number;
+  detail: string; onSelect: (n: number) => void; freeLabel?: string;
+}> = ({ label, count, current, highest, detail, onSelect, freeLabel }) => (
+  <div className="shrink-0 border-b border-slate-800/80 bg-[#0b101c] px-2 sm:px-6 py-1.5 flex items-center gap-1.5 overflow-x-auto">
+    <span className="text-[11px] font-semibold tracking-wider uppercase text-slate-500 whitespace-nowrap">{label}</span>
+    {freeLabel && (
+      <button type="button" onClick={() => onSelect(0)}
+        className={`px-2 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap border ${current === 0 ? 'bg-amber-400 text-slate-900 border-amber-300' : 'text-slate-300 border-slate-700 hover:bg-slate-800'}`}>
+        {freeLabel}
+      </button>
+    )}
+    {Array.from({ length: count }, (_, i) => i + 1).map((n) => {
+      const locked = n > highest;
+      return (
+        <button key={n} type="button" disabled={locked} onClick={() => onSelect(n)}
+          title={locked ? `Finish level ${n - 1} to unlock` : `Level ${n}`}
+          className={`w-7 h-7 shrink-0 rounded-lg text-[11px] font-semibold border ${current === n ? 'bg-amber-400 text-slate-900 border-amber-300' : locked ? 'text-slate-600 border-slate-800 cursor-not-allowed' : 'text-slate-200 border-slate-700 hover:bg-slate-800'}`}>
+          {locked ? '🔒' : n}
+        </button>
+      );
+    })}
+    <span className="ml-1 text-[11px] text-slate-400 whitespace-nowrap">{detail}</span>
+  </div>
+);
+
 export default function App() {
   const [section, setSection] = useState<AppSection>('classic');
-  const [geoSection, setGeoSection] = useState<GeoSection>('blast');
   const [classicMode, setClassicMode] = useState<ModeKey>('standard');
   const [blastLevel, setBlastLevel] = useState(1);
   const [blastArena, setBlastArena] = useState<BlastArenaShape>('cube');
   const [towerLevel, setTowerLevel] = useState(1);
+  const [classicLevel, setClassicLevel] = useState(1);
+  const [geoChallengeId, setGeoChallengeId] = useState(0);
   const { isCompactHeight } = useViewportLayout();
 
   const [muted, setMuted] = useState<boolean>(() => {
@@ -98,9 +121,10 @@ export default function App() {
     }),
   );
 
-  const [threeDRecords, setThreeDRecords] = useState<ThreeDRecords>(() =>
-    storageGet<ThreeDRecords>(STORAGE_KEY_3D_RECORDS, DEFAULT_3D_RECORDS),
-  );
+  const [threeDRecords, setThreeDRecords] = useState<ThreeDRecords>(() => ({
+    ...DEFAULT_3D_RECORDS,
+    ...storageGet<Partial<ThreeDRecords>>(STORAGE_KEY_3D_RECORDS, {}),
+  }));
 
   const [unlocked, setUnlocked] = useState<Record<string, boolean>>(() =>
     storageGet<Record<string, boolean>>(STORAGE_KEY_ACHIEVEMENTS, {}),
@@ -217,6 +241,18 @@ export default function App() {
     });
   }, []);
 
+  const unlockSegmentLevel = useCallback(
+    (field: 'highestClassicLevel' | 'highestBlastLevel' | 'highestTowerLevel' | 'highestGeoChallenge', value: number) => {
+      setThreeDRecords((prev) => {
+        if (value <= (prev[field] ?? 0)) return prev;
+        const next = { ...prev, [field]: value };
+        storageSet(STORAGE_KEY_3D_RECORDS, next);
+        return next;
+      });
+    },
+    [],
+  );
+
   const cycleGhostMode = useCallback(() => {
     setGhostMode((prev) => (prev === 'outline' ? 'solid' : prev === 'solid' ? 'off' : 'outline'));
   }, []);
@@ -243,7 +279,7 @@ export default function App() {
 
       {/* Strict 3-Zone Top Navigation Bar */}
       <header
-        className={`shrink-0 px-3 sm:px-6 border-b border-slate-800/90 bg-[#0a0f1a] flex items-center justify-between gap-2.5 sm:gap-8 z-30 ${
+        className={`shrink-0 px-2 sm:px-6 border-b border-slate-800/90 bg-[#0a0f1a] flex items-center justify-between gap-2.5 sm:gap-8 z-30 ${
           isCompactHeight ? 'h-10' : 'h-12 sm:h-14'
         }`}
       >
@@ -273,7 +309,7 @@ export default function App() {
         {/* Zone 2: Clean Single-Line Text Mode Navigation */}
         <nav
           aria-label="Game Modes"
-          className="flex items-center gap-3.5 sm:gap-7 overflow-x-auto h-full min-w-0"
+          className="flex items-center gap-2 min-[420px]:gap-3.5 sm:gap-7 overflow-x-auto h-full min-w-0"
         >
           {NAV_ITEMS.map((item) => {
             const active = section === item.key;
@@ -285,7 +321,7 @@ export default function App() {
                   SFX.uiClick();
                   setSection(item.key);
                 }}
-                className={`relative h-full flex items-center text-xs sm:text-sm font-medium whitespace-nowrap shrink-0 transition-colors ${
+                className={`relative h-full flex items-center text-[10px] min-[420px]:text-xs sm:text-sm font-medium whitespace-nowrap shrink-0 transition-colors ${
                   active ? 'text-white' : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
@@ -299,11 +335,11 @@ export default function App() {
         </nav>
 
         {/* Zone 3: Primary Utilities */}
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <div className="flex items-center gap-1 sm:gap-2 shrink-0">
           <button
             type="button"
             onClick={() => setMuted((m) => !m)}
-            className="btn-tactile w-8 h-8 sm:w-9 sm:h-9 rounded-lg flex items-center justify-center text-slate-300 hover:text-white"
+            className="btn-tactile w-7 h-7 sm:w-9 sm:h-9 rounded-lg flex items-center justify-center text-slate-300 hover:text-white"
             title={muted ? 'Unmute Audio' : 'Mute Audio'}
             aria-label={muted ? 'Unmute Audio' : 'Mute Audio'}
           >
@@ -315,7 +351,7 @@ export default function App() {
               SFX.uiClick();
               setShowSettings(true);
             }}
-            className="btn-tactile w-8 h-8 sm:w-9 sm:h-9 rounded-lg flex items-center justify-center text-slate-300 hover:text-white"
+            className="btn-tactile w-7 h-7 sm:w-9 sm:h-9 rounded-lg flex items-center justify-center text-slate-300 hover:text-white"
             title="Settings — key bindings"
             aria-label="Settings — key bindings"
           >
@@ -327,11 +363,11 @@ export default function App() {
               SFX.uiClick();
               setShowAwards(true);
             }}
-            className="btn-tactile h-8 sm:h-9 px-2.5 sm:px-3.5 rounded-lg text-xs font-semibold text-slate-100 flex items-center gap-1.5 sm:gap-2 whitespace-nowrap shrink-0"
+            className="btn-tactile h-7 sm:h-9 px-1.5 sm:px-3.5 rounded-lg text-xs font-semibold text-slate-100 flex items-center gap-1.5 sm:gap-2 whitespace-nowrap shrink-0"
           >
             <Trophy className="w-3.5 h-3.5 text-amber-400" />
             <span className="hidden sm:inline">Awards</span>
-            <span className="font-mono-num text-slate-400">
+            <span className="hidden min-[420px]:inline font-mono-num text-slate-400">
               {unlockedCount}/{ACHIEVEMENTS_DEF.length}
             </span>
           </button>
@@ -351,6 +387,10 @@ export default function App() {
             ghostMode={ghostMode}
             onCycleGhostMode={cycleGhostMode}
             bindings={bindings}
+            startLevel={classicLevel}
+            highestStartLevel={threeDRecords.highestClassicLevel ?? 1}
+            onStartLevelChange={setClassicLevel}
+            onLevelReached={(l) => unlockSegmentLevel('highestClassicLevel', l)}
           />
         )}
 
@@ -371,81 +411,75 @@ export default function App() {
           </Suspense>
         )}
 
-        {section === 'geo' && (
+        {(section === 'blast' || section === 'tower' || section === 'geo') && (
           <div className="flex flex-col w-full h-full min-h-0">
-            {/* Geo door: Blast / Tower / Playground live inside the sandbox. */}
-            <div className="shrink-0 border-b border-slate-800/80 bg-[#0b101c] px-3 sm:px-6 py-1.5 flex items-center gap-2 overflow-x-auto">
-              <span className="text-[11px] font-semibold tracking-wider uppercase text-slate-500 whitespace-nowrap">
-                Geo Sandbox
-              </span>
-              {GEO_ITEMS.map((item) => {
-                const active = geoSection === item.key;
-                return (
-                  <button
-                    key={item.key}
-                    type="button"
-                    onClick={() => {
-                      SFX.uiClick();
-                      setGeoSection(item.key);
-                    }}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-medium whitespace-nowrap transition-colors border ${
-                      active
-                        ? 'bg-sky-500/18 text-sky-200 border-sky-400/50'
-                        : 'text-slate-300 hover:text-white hover:bg-slate-800/60 border-transparent'
-                    }`}
-                  >
-                    {item.label}
-                  </button>
-                );
-              })}
-              <span className="ml-auto hidden md:inline text-[11px] text-slate-500 whitespace-nowrap">
-                The playground inside Tessera — back of the bus, on purpose.
-              </span>
-            </div>
+            {section === 'blast' && (
+              <LevelBar label="Blast" count={BLAST_LEVELS.length} current={blastLevel}
+                highest={threeDRecords.highestBlastLevel ?? 1}
+                detail={`Level ${blastLevel} · ${BLAST_LEVELS[blastLevel - 1].name} · ${BLAST_LEVELS[blastLevel - 1].shape} · clear ${BLAST_LEVELS[blastLevel - 1].goalPlanes} plane${BLAST_LEVELS[blastLevel - 1].goalPlanes === 1 ? '' : 's'}`}
+                onSelect={(n) => { SFX.uiClick(); setBlastLevel(n); setBlastArena(BLAST_LEVELS[n - 1].shape); }} />
+            )}
+            {section === 'tower' && (
+              <LevelBar label="Tower" count={TOWER_LEVELS.length} current={towerLevel}
+                highest={threeDRecords.highestTowerLevel ?? 1}
+                detail={`Level ${towerLevel} · ${TOWER_LEVELS[towerLevel - 1].name} · reach ${TOWER_LEVELS[towerLevel - 1].targetMeters.toFixed(1)} m`}
+                onSelect={(n) => { SFX.uiClick(); setTowerLevel(n); }} />
+            )}
+            {section === 'geo' && (
+              <LevelBar label="Geo" count={GEO_CHALLENGES.length} current={geoChallengeId}
+                highest={(threeDRecords.highestGeoChallenge ?? 0) + 1} freeLabel="Free Play"
+                detail={geoChallengeId === 0 ? 'Sandbox — build, balance, break, play' : `${GEO_CHALLENGES[geoChallengeId - 1].title}: ${GEO_CHALLENGES[geoChallengeId - 1].objective}`}
+                onSelect={(n) => { SFX.uiClick(); setGeoChallengeId(n); }} />
+            )}
             <div className="relative flex-1 min-h-0">
-            <Suspense fallback={<SectionLoading label="Geo Sandbox" />}>
-        {geoSection === 'blast' && (
+            <Suspense fallback={<SectionLoading label={section === 'geo' ? 'Geo' : section === 'blast' ? 'Blast' : 'Tower'} />}>
+        {section === 'blast' && (
           <GeoViewport
             key={`standalone-blast-${blastArena}-${blastLevel}`}
             mode="blast"
             arenaShape={blastArena}
             onArenaShapeChange={setBlastArena}
-            stageLabel={
-              blastArena === 'cylinder'
-                ? `Cylinder 3D · Ring ${blastLevel}`
-                : blastArena === 'pyramid'
-                  ? `Pyramid 3D · Tier ${blastLevel}`
-                  : `Blast 3D · Challenge ${blastLevel}`
-            }
-            goalPlanes={
-              blastArena === 'cylinder'
-                ? Math.min(5, blastLevel + 1)
-                : Math.min(5, blastLevel)
-            }
+            stageLabel={`Blast Level ${blastLevel} · ${BLAST_LEVELS[blastLevel - 1].name}`}
+            goalPlanes={BLAST_LEVELS[blastLevel - 1].goalPlanes}
             onBlastProgress={recordBlastProgress}
-            onBlastWin={(score, planes) => recordBlastProgress(planes, score)}
-            onNextStage={() => setBlastLevel((l) => l + 1)}
-            nextStageLabel={`Challenge ${blastLevel + 1}`}
+            onBlastWin={(score, planes) => {
+              recordBlastProgress(planes, score);
+              unlockSegmentLevel('highestBlastLevel', Math.min(BLAST_LEVELS.length, blastLevel + 1));
+            }}
+            onNextStage={() => {
+              const n = Math.min(BLAST_LEVELS.length, blastLevel + 1);
+              setBlastLevel(n); setBlastArena(BLAST_LEVELS[n - 1].shape);
+            }}
+            nextStageLabel={`Level ${Math.min(BLAST_LEVELS.length, blastLevel + 1)}`}
             bindings={bindings}
           />
         )}
-
-        {geoSection === 'tower' && (
+        {section === 'tower' && (
           <GeoViewport
             key={`standalone-tower-${towerLevel}`}
             mode="tower"
-            stageLabel={`Tower 3D · Height ${towerLevel}`}
-            targetMeters={Number((4.2 + (towerLevel - 1) * 1.2).toFixed(1))}
-            baseSize={Math.max(5.2, 8.8 - (towerLevel - 1) * 0.5)}
+            stageLabel={`Tower Level ${towerLevel} · ${TOWER_LEVELS[towerLevel - 1].name}`}
+            targetMeters={TOWER_LEVELS[towerLevel - 1].targetMeters}
+            baseSize={TOWER_LEVELS[towerLevel - 1].baseSize}
             onTowerBest={recordTowerBest}
-            onTowerWin={(h) => recordTowerBest(h)}
-            onNextStage={() => setTowerLevel((l) => l + 1)}
-            nextStageLabel={`Height ${(4.2 + towerLevel * 1.2).toFixed(1)} m`}
+            onTowerWin={(h) => {
+              recordTowerBest(h);
+              unlockSegmentLevel('highestTowerLevel', Math.min(TOWER_LEVELS.length, towerLevel + 1));
+            }}
+            onNextStage={() => setTowerLevel((l) => Math.min(TOWER_LEVELS.length, l + 1))}
+            nextStageLabel={`Level ${Math.min(TOWER_LEVELS.length, towerLevel + 1)}`}
             bindings={bindings}
           />
         )}
-
-        {geoSection === 'sandbox' && <GeoViewport mode="playground" bindings={bindings} />}
+        {section === 'geo' && (
+          <GeoViewport mode="playground" bindings={bindings}
+            geoChallenge={geoChallengeId === 0 ? null : GEO_CHALLENGES[geoChallengeId - 1]}
+            onGeoChallengeComplete={(id) => {
+              unlockSegmentLevel('highestGeoChallenge', id);
+              setToast({ title: `Geo challenge complete: ${GEO_CHALLENGES[id - 1].title}`, key: Date.now() });
+              SFX.stageClear();
+            }} />
+        )}
             </Suspense>
             </div>
           </div>
@@ -461,7 +495,7 @@ export default function App() {
       >
         <span className="font-mono-num whitespace-nowrap">Tessera · {BUILD_MARKER}</span>
         <span className="hidden sm:inline whitespace-nowrap truncate">
-          Classic · Campaign · Geo Sandbox — no ads, no accounts, no tracking
+          Classic · Campaign · Blast · Tower · Geo — no ads, no accounts, no tracking
         </span>
       </footer>
 

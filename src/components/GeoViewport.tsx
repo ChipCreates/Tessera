@@ -23,6 +23,7 @@ import { UnifiedControlDock } from './UnifiedControlDock';
 import { KeyLegend } from './KeyLegend';
 import { actionForKey, defaultBindings, type BindingMap } from '../game/bindings';
 import { useViewportLayout } from '../hooks/useViewportLayout';
+import { geoChallengeMet, type GeoChallenge } from '../game/levels';
 import type {
   BlastArenaShape,
   BlastSnapshot,
@@ -53,6 +54,8 @@ interface GeoViewportProps {
   onNextStage?: () => void;
   nextStageLabel?: string;
   bindings?: BindingMap;
+  geoChallenge?: GeoChallenge | null;
+  onGeoChallengeComplete?: (id: number) => void;
 }
 
 const SANDBOX_SHAPES: Array<{ kind: BlockKind; label: string }> = [
@@ -190,6 +193,8 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
   onNextStage,
   nextStageLabel = 'Next Level',
   bindings = defaultBindings(),
+  geoChallenge = null,
+  onGeoChallengeComplete,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<BlastScene | CylinderBlastScene | TowerScene | PlaygroundScene | null>(null);
@@ -206,6 +211,15 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
   const [blastSnap, setBlastSnap] = useState<BlastSnapshot | null>(null);
   const [towerSnap, setTowerSnap] = useState<TowerSnapshot | null>(null);
   const [sandboxSnap, setSandboxSnap] = useState<PlaygroundSnapshot | null>(null);
+  const challengeDoneRef = React.useRef<number | null>(null);
+  useEffect(() => {
+    if (mode !== 'playground' || !geoChallenge || !sandboxSnap) return;
+    if (challengeDoneRef.current === geoChallenge.id) return;
+    if (geoChallengeMet(geoChallenge, sandboxSnap.bodies, sandboxSnap.totalMass)) {
+      challengeDoneRef.current = geoChallenge.id;
+      onGeoChallengeComplete?.(geoChallenge.id);
+    }
+  }, [mode, geoChallenge, sandboxSnap, onGeoChallengeComplete]);
 
   const cbRef = useRef({
     onBlastProgress,

@@ -31,16 +31,19 @@ decision log, and discussion records all live in `docs/`.
   tab/app loses visibility
 - **Campaign** — falling stages 1–3, then alternating 3D Blast/Tower
   stages with briefings and goals; the 2D→3D on-ramp.
+- **Levels in every segment** — Classic 10 start levels, Blast 12
+  (cube/cylinder/pyramid rotation, rising plane goals), Tower 12
+  (rising targets, shrinking platforms), Geo Free Play + 8 sandbox
+  challenges; unlocks persist.
 - **Responsive layout** — portrait phone column with touch pad; in
   landscape the board **fills the width** (up to 36 columns, 14 rows at
   compact height / 20 otherwise, re-centering on rotation) between rails
   holding mode/hold/next/scores/keyboard legend.
-- **Geo Sandbox** behind one door (the playground inside Tessera —
-  subordinate to the game, back of the bus): lazy-loaded Three.js +
-  Rapier with **Blast** (orientation-aware cube: 8×8×8 portrait,
-  12×8×8 landscape; plus cylinder and pyramid arenas), **Tower**, and the
-  free **Playground**. Classic and Campaign are the front door; Geo is
-  the sandbox inside.
+- **Progression menu** — Classic · Campaign · **Blast** · **Tower** ·
+  **Geo**, in that order (Chip, 2026-12-28). Blast (orientation-aware
+  cube: 8×8×8 portrait, 12×8×8 landscape; plus cylinder and pyramid
+  arenas) and Tower open their 3D scenes directly; Geo, last, is the
+  free playground/sandbox. Lazy-loaded Three.js + Rapier.
 
 The original single-file implementation is preserved byte-for-byte at
 `legacy/tessera-original.html`.
@@ -50,11 +53,11 @@ Tower codebase (Three.js + Rapier, designed 2026-12-22) integrated into
 this app on 2026-12-27 and grown by the Tessera_2 merge on 2026-12-28:
 `src/geo/` (playground, Blast incl. cylinder/pyramid, Tower, systems,
 core incl. adaptive quality), textures/HDRI in `public/` (CC0, credits
-kept), lazy-loaded behind the "Geo Sandbox" door so Tessera's first
+kept), lazy-loaded behind the Blast/Tower/Geo menu items so Tessera's first
 paint stays light. Tessera is the first-class game; Geo is its sandbox.
 ChipCreates/geometric is retired/archived; its full history was imported
 (git subtree) before integration, so nothing was lost. The footer build
-marker ("merged build 2026-12-28") identifies the merged build.
+marker ("merged build 2026-12-28 · levels") identifies the build.
 
 ## Stack
 

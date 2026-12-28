@@ -15,7 +15,7 @@ export type ModeKey = 'standard' | 'expert' | 'master';
 // Hierarchy (locked 2026-12-27, reaffirmed 2026-12-28): Classic and
 // Campaign are the front door. Geo is the subordinate sandbox behind one
 // door; Blast / Tower / playground live inside it, never as top-level peers.
-export type AppSection = 'classic' | 'campaign' | 'geo';
+export type AppSection = 'classic' | 'campaign' | 'blast' | 'tower' | 'geo';
 export type GeoSection = 'blast' | 'tower' | 'sandbox';
 
 export interface Mode {
@@ -45,6 +45,10 @@ export interface ThreeDRecords {
   blastTotalPlanes: number;
   towerBestHeight: number;
   campaignHighestStage: number;
+  highestClassicLevel?: number;
+  highestBlastLevel?: number;
+  highestTowerLevel?: number;
+  highestGeoChallenge?: number;
 }
 
 export const DEFAULT_3D_RECORDS: ThreeDRecords = {
@@ -52,6 +56,10 @@ export const DEFAULT_3D_RECORDS: ThreeDRecords = {
   blastTotalPlanes: 0,
   towerBestHeight: 0,
   campaignHighestStage: 1,
+  highestClassicLevel: 1,
+  highestBlastLevel: 1,
+  highestTowerLevel: 1,
+  highestGeoChallenge: 0,
 };
 
 export type CampaignStageKind = 'falling' | 'blast' | 'tower';

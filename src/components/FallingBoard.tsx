@@ -22,6 +22,7 @@ import {
   type PieceDef,
 } from '../game/engine';
 import { SFX } from '../game/sound';
+import { CLASSIC_LEVELS } from '../game/levels';
 import { MUSIC } from '../game/music';
 import { UnifiedControlDock } from './UnifiedControlDock';
 import { KeyLegend } from './KeyLegend';
@@ -94,6 +95,10 @@ interface FallingBoardProps {
   onCycleGhostMode: () => void;
   bindings?: BindingMap;
   campaign?: CampaignFallingConfig;
+  startLevel?: number;
+  highestStartLevel?: number;
+  onStartLevelChange?: (level: number) => void;
+  onLevelReached?: (level: number) => void;
 }
 
 export const FallingBoard: React.FC<FallingBoardProps> = ({
@@ -106,6 +111,10 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
   onCycleGhostMode,
   bindings = defaultBindings(),
   campaign,
+  startLevel = 1,
+  highestStartLevel = 1,
+  onStartLevelChange,
+  onLevelReached,
 }) => {
   const activeModeKey: ModeKey = campaign ? campaign.modeKey : modeKey;
 
@@ -119,8 +128,8 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
   const [canHold, setCanHold] = useState(true);
   const [score, setScore] = useState(0);
   const [lines, setLines] = useState(0);
-  const [level, setLevel] = useState(campaign?.startLevel ?? 1);
-  useEffect(() => { MUSIC.setLevel(level); }, [level]);
+  const [level, setLevel] = useState(campaign?.startLevel ?? startLevel);
+  useEffect(() => { MUSIC.setLevel(level); if (!campaign) onLevelReached?.(level); }, [level]); // eslint-disable-line react-hooks/exhaustive-deps
   const [clearingRows, setClearingRows] = useState<number[]>([]);
   const [boardPop, setBoardPop] = useState(false);
   const [showTouchPad, setShowTouchPad] = useState(true);
@@ -182,7 +191,7 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
   }, []);
 
   const startGame = useCallback(
-    (selectedMode: ModeKey = activeModeKey, initialLevel = campaign?.startLevel ?? 1) => {
+    (selectedMode: ModeKey = activeModeKey, initialLevel = campaign?.startLevel ?? startLevel) => {
       clearTimeout(lockTimerRef.current ?? undefined);
       lockTimerRef.current = null;
       lockResetsRef.current = 0;
@@ -207,7 +216,7 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
       setPhase('playing');
       SFX.uiClick();
     },
-    [activeModeKey, campaign, drawPiece, onModeChange],
+    [activeModeKey, campaign, drawPiece, onModeChange, startLevel],
   );
 
   // Dynamically measure center stage and resize the board grid so landscape
@@ -1097,7 +1106,24 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
                     </button>
                   ))}
                 </div>
-
+                <div className="w-full max-w-[560px]">
+                  <div className="text-[11px] font-semibold tracking-wider uppercase text-slate-500 mb-1.5">
+                    Start level — {CLASSIC_LEVELS[startLevel - 1]?.name}
+                  </div>
+                  <div className="flex flex-wrap justify-center gap-1.5">
+                    {CLASSIC_LEVELS.map((l) => {
+                      const locked = l.level > highestStartLevel;
+                      return (
+                        <button key={l.level} type="button" disabled={locked}
+                          title={locked ? `Reach level ${l.level} in play to unlock` : `${l.name} — ${l.note}`}
+                          onClick={() => { SFX.uiClick(); onStartLevelChange?.(l.level); }}
+                          className={`w-8 h-8 rounded-lg text-xs font-semibold border transition-colors ${startLevel === l.level ? 'bg-amber-400 text-slate-900 border-amber-300' : locked ? 'text-slate-600 border-slate-800 cursor-not-allowed' : 'text-slate-200 border-slate-700 hover:bg-slate-800'}`}>
+                          {locked ? '🔒' : l.level}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
             )}
 
