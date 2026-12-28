@@ -22,7 +22,7 @@ decision log, and discussion records all live in `docs/`.
 - Bag randomizer, hold, ghost piece (outline / solid / off), wall kicks,
   460 ms lock delay, next queue showing all 3 upcoming pieces
 - Achievements and per-mode high scores, persisted in SQLite (see Storage)
-- Synthesized sound effects (no audio files); music pending Chip's clip approval
+- Synthesized sound effects and original arcade chiptune music (no audio files; music on/off + volume in Settings, M mutes all)
 - Remappable key bindings (Settings, keyboard icon in header) with conflict
   detection, persisted; on-screen key legend in landscape rails
 - Keyboard (arrows / WASD with DAS/ARR, Z / X / C / Space / P),

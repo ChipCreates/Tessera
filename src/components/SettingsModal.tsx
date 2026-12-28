@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { X, Keyboard, RotateCcw } from 'lucide-react';
+import { X, Keyboard, RotateCcw, Music } from 'lucide-react';
 import {
   BINDING_ACTIONS,
   applyRemap,
@@ -16,6 +16,10 @@ interface SettingsModalProps {
   onClose: () => void;
   bindings: BindingMap;
   onBindingsChange: (bindings: BindingMap) => void;
+  musicOn: boolean;
+  onMusicOnChange: (on: boolean) => void;
+  musicVolume: number;
+  onMusicVolumeChange: (volume: number) => void;
 }
 
 const GROUPS: Array<{ scope: BindingScope; title: string }> = [
@@ -29,6 +33,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onClose,
   bindings,
   onBindingsChange,
+  musicOn,
+  onMusicOnChange,
+  musicVolume,
+  onMusicVolumeChange,
 }) => {
   const [capturing, setCapturing] = useState<{ actionId: string; slot: number } | null>(null);
   const [warning, setWarning] = useState<string | null>(null);
@@ -98,6 +106,42 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         <div className="p-5 overflow-y-auto space-y-6">
+          <section className="space-y-2">
+            <h3 className="text-xs font-semibold text-slate-400 flex items-center gap-1.5">
+              <Music className="w-3.5 h-3.5 text-sky-300" /> Music — arcade chiptune
+            </h3>
+            <div className="surface-panel rounded-xl px-3.5 py-3 flex items-center gap-4">
+              <button
+                type="button"
+                onClick={() => onMusicOnChange(!musicOn)}
+                aria-pressed={musicOn}
+                className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors ${
+                  musicOn
+                    ? 'bg-sky-400/20 border-sky-400/70 text-sky-200'
+                    : 'bg-slate-900/80 border-slate-700/80 text-slate-300'
+                }`}
+              >
+                {musicOn ? 'Music on' : 'Music off'}
+              </button>
+              <label className="flex items-center gap-2 flex-1 text-xs text-slate-300">
+                Volume
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={Math.round(musicVolume * 100)}
+                  disabled={!musicOn}
+                  onChange={(e) => onMusicVolumeChange(Number(e.target.value) / 100)}
+                  className="flex-1 accent-sky-400"
+                  aria-label="Music volume"
+                />
+                <span className="font-mono-num w-9 text-right">
+                  {Math.round(musicVolume * 100)}%
+                </span>
+              </label>
+            </div>
+          </section>
+
           {warning && (
             <div className="rounded-lg border border-amber-400/50 bg-amber-400/10 px-3 py-2 text-xs text-amber-200">
               {warning}

@@ -22,6 +22,7 @@ import {
   type PieceDef,
 } from '../game/engine';
 import { SFX } from '../game/sound';
+import { MUSIC } from '../game/music';
 import { UnifiedControlDock } from './UnifiedControlDock';
 import { KeyLegend } from './KeyLegend';
 import {
@@ -119,6 +120,7 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
   const [score, setScore] = useState(0);
   const [lines, setLines] = useState(0);
   const [level, setLevel] = useState(campaign?.startLevel ?? 1);
+  useEffect(() => { MUSIC.setLevel(level); }, [level]);
   const [clearingRows, setClearingRows] = useState<number[]>([]);
   const [boardPop, setBoardPop] = useState(false);
   const [showTouchPad, setShowTouchPad] = useState(true);

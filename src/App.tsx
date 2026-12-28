@@ -13,6 +13,7 @@ import {
   type ThreeDRecords,
 } from './game/engine';
 import { SFX } from './game/sound';
+import { MUSIC } from './game/music';
 import {
   actionForKey,
   mergeBindings,
@@ -39,6 +40,8 @@ interface PersistedSettings {
   muted?: boolean;
   ghostMode?: GhostMode;
   bindings?: BindingMap;
+  musicOn?: boolean;
+  musicVolume?: number;
 }
 
 // Hierarchy (locked 2026-12-27, reaffirmed 2026-12-28): Classic and
@@ -57,7 +60,7 @@ const GEO_ITEMS: Array<{ key: GeoSection; label: string }> = [
 ];
 
 /** Visible build marker so a merged build is never mistaken for a stale one. */
-export const BUILD_MARKER = 'merged build 2026-12-28 · audio+keys';
+export const BUILD_MARKER = 'merged build 2026-12-28 · chiptune';
 
 const SectionLoading: React.FC<{ label: string }> = ({ label }) => (
   <div className="w-full h-full flex items-center justify-center bg-[#070b14] text-slate-300">
@@ -107,6 +110,15 @@ export default function App() {
   const [showAwards, setShowAwards] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
 
+  const [musicOn, setMusicOn] = useState<boolean>(() => {
+    const saved = storageGet<PersistedSettings>(STORAGE_KEY_SETTINGS, {});
+    return saved.musicOn !== false; // music on by default
+  });
+  const [musicVolume, setMusicVolume] = useState<number>(() => {
+    const saved = storageGet<PersistedSettings>(STORAGE_KEY_SETTINGS, {});
+    return typeof saved.musicVolume === 'number' ? saved.musicVolume : 0.7;
+  });
+
   const [bindings, setBindings] = useState<BindingMap>(() => {
     const saved = storageGet<PersistedSettings>(STORAGE_KEY_SETTINGS, {});
     return mergeBindings(saved.bindings);
@@ -115,9 +127,21 @@ export default function App() {
   // Sync settings to engines, the live binding map, and storage
   useEffect(() => {
     SFX.setMuted(muted);
+    MUSIC.configure({ enabled: musicOn, volume: musicVolume, muted });
     setLiveBindings(bindings);
-    storageSet(STORAGE_KEY_SETTINGS, { muted, ghostMode, bindings });
-  }, [muted, ghostMode, bindings]);
+    storageSet(STORAGE_KEY_SETTINGS, { muted, ghostMode, bindings, musicOn, musicVolume });
+  }, [muted, ghostMode, bindings, musicOn, musicVolume]);
+
+  // Music starts on first user gesture (autoplay policy), then loops.
+  useEffect(() => {
+    const unlock = () => MUSIC.unlock();
+    window.addEventListener('pointerdown', unlock);
+    window.addEventListener('keydown', unlock);
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+    };
+  }, []);
 
 
   // General keys: mute toggle, Esc closes modals (pause handled in-game).
@@ -447,6 +471,10 @@ export default function App() {
         onClose={() => setShowSettings(false)}
         bindings={bindings}
         onBindingsChange={setBindings}
+        musicOn={musicOn}
+        onMusicOnChange={setMusicOn}
+        musicVolume={musicVolume}
+        onMusicVolumeChange={setMusicVolume}
       />
 
       <AwardsModal
