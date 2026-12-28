@@ -194,7 +194,14 @@ export function getCampaignStage(stage: number): CampaignStage {
 }
 
 export const COLS = 10;
-export const ROWS = 20;
+/**
+ * Base well height (Chip, 2026-12-28): the starting board presents as a
+ * regular Tetris-style game in 9:16 portrait proportions. At 10 cols,
+ * 9:16 => 10 * 16/9 ≈ 17.8 rows, so 18 rows with square cells
+ * (10:18 ≈ 9:16.2). Height stays 18 as the well widens per level;
+ * compact-height landscape still caps at 14 rows to fit rotated phones.
+ */
+export const ROWS = 18;
 
 export const STORAGE_KEY_STATS = 'tessera_gh_stats_v1';
 export const STORAGE_KEY_ACHIEVEMENTS = 'tessera_gh_achievements_v1';
@@ -419,7 +426,8 @@ export const effectiveColsForLevel = (level: number, fillCols: number): number =
 /**
  * Compute the viewport-FILL grid dimensions for the available center stage:
  * the widest the board may grow at high levels. Portrait fill is the
- * classic 10×20; landscape fill expands columns to fill the space (max 36).
+ * classic 10×18 (9:16 presentation); landscape fill expands columns to
+ * fill the space (max 36) at the same 18-row height.
  * The board's actual width is effectiveColsForLevel(level, fill.cols).
  */
 export const computeGridDimensions = (
@@ -431,7 +439,7 @@ export const computeGridDimensions = (
   if (!isLandscape || containerW <= 0 || containerH <= 0) {
     return { cols: COLS, rows: ROWS };
   }
-  const rows = isCompactHeight ? 14 : 20;
+  const rows = isCompactHeight ? 14 : ROWS;
   const aspect = Math.max(containerW - 8, 1) / Math.max(containerH - 8, 1);
   const cols = Math.max(COLS, Math.min(MAX_COLS, Math.round(aspect * rows)));
   return { cols, rows };

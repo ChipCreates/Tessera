@@ -134,17 +134,21 @@ import {
 import { blastCubeDimensions } from '../geo/host';
 
 describe('landscape board fill (2026-12-28 merge)', () => {
-  it('portrait keeps the classic 10x20 well', () => {
-    expect(computeGridDimensions(390, 700, false, false)).toEqual({ cols: 10, rows: 20 });
-    expect(computeGridDimensions(0, 0, true, false)).toEqual({ cols: 10, rows: 20 });
+  it('portrait keeps the classic 10-wide well at 9:16 height (18 rows)', () => {
+    // Chip, 2026-12-28: 10 cols at 9:16 => ~17.8 rows => 18.
+    expect(COLS).toBe(10);
+    expect(ROWS).toBe(18);
+    expect(Math.abs(COLS / ROWS - 9 / 16)).toBeLessThan(0.01);
+    expect(computeGridDimensions(390, 700, false, false)).toEqual({ cols: 10, rows: 18 });
+    expect(computeGridDimensions(0, 0, true, false)).toEqual({ cols: 10, rows: 18 });
   });
-  it('landscape fills width: 14 rows compact-height, 20 otherwise, max 36 cols', () => {
+  it('landscape fills width: 14 rows compact-height, 18 otherwise, max 36 cols', () => {
     const phone = computeGridDimensions(560, 330, true, true);
     expect(phone.rows).toBe(14);
     expect(phone.cols).toBeGreaterThan(10);
     expect(phone.cols).toBeLessThanOrEqual(36);
     const desktop = computeGridDimensions(1050, 820, true, false);
-    expect(desktop.rows).toBe(20);
+    expect(desktop.rows).toBe(18);
     expect(desktop.cols).toBeGreaterThan(10);
     expect(desktop.cols).toBeLessThanOrEqual(36);
     // Absurdly wide stage clamps at 36, never unbounded.
@@ -244,7 +248,7 @@ describe('gradual widening (Chip, 2026-12-28)', () => {
     expect(effectiveColsForLevel(8, 25)).toBe(24);
     expect(effectiveColsForLevel(9, 25)).toBe(25);
     expect(effectiveColsForLevel(20, 25)).toBe(25);
-    // Desktop fill ~27x20: cap reached at level 10 (28 -> 27).
+    // Desktop fill ~24x18 at square cells (cap logic shown at 27):
     expect(effectiveColsForLevel(9, 27)).toBe(26);
     expect(effectiveColsForLevel(10, 27)).toBe(27);
     // Rotation: width = min(level width, fill) in both directions.
