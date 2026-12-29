@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { SOLID_PALETTE, materialFor, solidMaterialFor } from './textures';
 import type { BlockKind, MaterialName } from '../host';
@@ -164,16 +165,16 @@ function buildBlockGeometryAndColliders(
   let geo: THREE.BufferGeometry;
 
   if (kind === 'cylinder') {
-    geo = new THREE.CylinderGeometry(0.5 * s, 0.5 * s, 1.2 * s, 24);
+    geo = new THREE.CylinderGeometry(0.5 * s, 0.5 * s, 1.2 * s, 32);
     descs.push(RAPIER.ColliderDesc.cylinder(0.6 * s, 0.5 * s));
   } else if (kind === 'sphere') {
-    geo = new THREE.SphereGeometry(0.55 * s, 24, 18);
+    geo = new THREE.SphereGeometry(0.55 * s, 32, 24);
     descs.push(RAPIER.ColliderDesc.ball(0.55 * s));
   } else if (kind === 'plank') {
-    geo = new THREE.BoxGeometry(2.4 * s, 0.28 * s, 0.9 * s);
+    geo = new RoundedBoxGeometry(2.4 * s, 0.28 * s, 0.9 * s, 3, 0.045 * s);
     descs.push(RAPIER.ColliderDesc.cuboid(1.2 * s, 0.14 * s, 0.45 * s));
   } else if (kind === 'beam') {
-    geo = new THREE.BoxGeometry(0.45 * s, 2.6 * s, 0.45 * s);
+    geo = new RoundedBoxGeometry(0.45 * s, 2.6 * s, 0.45 * s, 3, 0.055 * s);
     descs.push(RAPIER.ColliderDesc.cuboid(0.225 * s, 1.3 * s, 0.225 * s));
   } else if (kind === 'wedge') {
     geo = wedgeGeometry(s);
@@ -186,7 +187,7 @@ function buildBlockGeometryAndColliders(
       RAPIER.ColliderDesc.cuboid(0.3 * s, 0.6 * s, 0.45 * s).setTranslation(-0.6 * s, 0.3 * s, 0),
     );
   } else {
-    geo = new THREE.BoxGeometry(s, s, s);
+    geo = new RoundedBoxGeometry(s, s, s, 4, 0.08 * s);
     descs.push(RAPIER.ColliderDesc.cuboid(s / 2, s / 2, s / 2));
   }
   return { geo, descs };
@@ -219,10 +220,10 @@ function wedgeGeometry(s: number): THREE.BufferGeometry {
 }
 
 function lGeometry(s: number): THREE.BufferGeometry {
-  const foot = new THREE.BoxGeometry(1.8 * s, 0.6 * s, 0.9 * s);
+  const foot = new RoundedBoxGeometry(1.8 * s, 0.6 * s, 0.9 * s, 3, 0.055 * s);
   foot.translate(0, -0.6 * s, 0);
   // Leg sits flush atop the foot (y = -0.3s..+0.9s) so foot & leg never overlap or Z-fight
-  const leg = new THREE.BoxGeometry(0.6 * s, 1.2 * s, 0.9 * s);
+  const leg = new RoundedBoxGeometry(0.6 * s, 1.2 * s, 0.9 * s, 3, 0.055 * s);
   leg.translate(-0.6 * s, 0.3 * s, 0);
   return mergeGeometries([foot, leg]);
 }
