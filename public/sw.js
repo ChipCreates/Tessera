@@ -2,7 +2,7 @@
    Cache-first for same-origin GETs; app shell, JS/CSS bundles, the sql.js
    WASM, and icons are cached on first load and served offline after.
    Bump CACHE_VERSION when the shell contract changes. */
-const CACHE_VERSION = 'tessera-v4';
+const CACHE_VERSION = 'tessera-v5';
 const CORE = [
   './',
   './index.html',
@@ -61,6 +61,25 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return; // never proxy third parties
+
+  // Navigations / index.html are network-first: a stale cached shell
+  // points at hashed chunks that no longer exist after a rebuild, which
+  // broke Blast entry in a long-lived preview tab (2026-12-28). Hashed
+  // assets stay stale-while-revalidate below.
+  if (request.mode === 'navigate' || url.pathname.endsWith('/index.html') || url.pathname.endsWith('/sw.js')) {
+    event.respondWith(
+      fetch(request)
+        .then((response) => {
+          if (response.ok) {
+            const copy = response.clone();
+            caches.open(CACHE_VERSION).then((cache) => cache.put(request, copy));
+          }
+          return response;
+        })
+        .catch(() => caches.match(request).then((c) => c || caches.match('./index.html')))
+    );
+    return;
+  }
 
   event.respondWith(
     caches.match(request).then((cached) => {
