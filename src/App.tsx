@@ -20,7 +20,12 @@ import {
   type BindingMap,
 } from './game/bindings';
 import { storageGet, storageSet } from './game/storage';
-import { BLAST_LEVELS, GEO_CHALLENGES, TOWER_LEVELS } from './game/levels';
+import {
+  BLAST_LEVELS, GEO_CHALLENGES, TOWER_LEVELS,
+  materialNoteForGeoChallenge, materialNoteForLevel,
+  materialPoolForGeoChallenge, materialPoolForLevel,
+  newMaterialForGeoChallenge, newMaterialForLevel,
+} from './game/levels';
 import { FallingBoard, type GhostMode } from './components/FallingBoard';
 // Campaign and Geo are code-split so Classic first paint stays light;
 // Three.js/Rapier only download behind the Campaign 3D stages / Blast / Tower / Geo.
@@ -57,7 +62,7 @@ const NAV_ITEMS: Array<{ key: AppSection; label: string }> = [
 ];
 
 /** Visible build marker so a merged build is never mistaken for a stale one. */
-export const BUILD_MARKER = 'merged build 2026-12-28 · clean';
+export const BUILD_MARKER = 'merged build 2026-12-28 · materials';
 
 const SectionLoading: React.FC<{ label: string }> = ({ label }) => (
   <div className="w-full h-full flex items-center justify-center bg-[#070b14] text-slate-300">
@@ -489,20 +494,20 @@ export default function App() {
             {section === 'blast' && (
               <LevelBar label="Blast" count={BLAST_LEVELS.length} current={blastLevel}
                 highest={Math.max(3, threeDRecords.highestBlastLevel ?? 1)}
-                detail={`Level ${blastLevel} · ${BLAST_LEVELS[blastLevel - 1].name} · ${SHAPE_BLURB[BLAST_LEVELS[blastLevel - 1].shape]} · clear ${BLAST_LEVELS[blastLevel - 1].goalPlanes} ${BLAST_LEVELS[blastLevel - 1].shape === 'cylinder' ? 'ring' : BLAST_LEVELS[blastLevel - 1].shape === 'pyramid' ? 'tier' : 'plane'}${BLAST_LEVELS[blastLevel - 1].goalPlanes === 1 ? '' : 's'} · Levels 1–3 open: Cube, Cylinder, Pyramid`}
+                detail={`Level ${blastLevel} · ${BLAST_LEVELS[blastLevel - 1].name} · ${SHAPE_BLURB[BLAST_LEVELS[blastLevel - 1].shape]} · clear ${BLAST_LEVELS[blastLevel - 1].goalPlanes} ${BLAST_LEVELS[blastLevel - 1].shape === 'cylinder' ? 'ring' : BLAST_LEVELS[blastLevel - 1].shape === 'pyramid' ? 'tier' : 'plane'}${BLAST_LEVELS[blastLevel - 1].goalPlanes === 1 ? '' : 's'} · ${materialNoteForLevel(blastLevel)} · Levels 1–3 open: Cube, Cylinder, Pyramid`}
                 itemMeta={(n) => { const l = BLAST_LEVELS[n - 1]; return { icon: SHAPE_ICONS[l.shape], label: l.shape === 'cylinder' ? 'Cylinder' : l.shape === 'pyramid' ? 'Pyramid' : 'Cube', title: `Level ${n} · ${l.name} · ${SHAPE_BLURB[l.shape]}` }; }}
                 onSelect={(n) => { SFX.uiClick(); setBlastLevel(n); setBlastArena(BLAST_LEVELS[n - 1].shape); }} />
             )}
             {section === 'tower' && (
               <LevelBar label="Tower" count={TOWER_LEVELS.length} current={towerLevel}
                 highest={threeDRecords.highestTowerLevel ?? 1}
-                detail={`Level ${towerLevel} · ${TOWER_LEVELS[towerLevel - 1].name} · reach ${TOWER_LEVELS[towerLevel - 1].targetMeters.toFixed(1)} m`}
+                detail={`Level ${towerLevel} · ${TOWER_LEVELS[towerLevel - 1].name} · reach ${TOWER_LEVELS[towerLevel - 1].targetMeters.toFixed(1)} m · ${materialNoteForLevel(towerLevel)}`}
                 onSelect={(n) => { SFX.uiClick(); setTowerLevel(n); }} />
             )}
             {section === 'geo' && (
               <LevelBar label="Geo" count={GEO_CHALLENGES.length} current={geoChallengeId}
                 highest={(threeDRecords.highestGeoChallenge ?? 0) + 1} freeLabel="Free Play"
-                detail={geoChallengeId === 0 ? 'Sandbox — build, balance, break, play' : `${GEO_CHALLENGES[geoChallengeId - 1].title}: ${GEO_CHALLENGES[geoChallengeId - 1].objective}`}
+                detail={geoChallengeId === 0 ? 'Sandbox — build, balance, break, play · All materials' : `${GEO_CHALLENGES[geoChallengeId - 1].title}: ${GEO_CHALLENGES[geoChallengeId - 1].objective} · ${materialNoteForGeoChallenge(geoChallengeId)}`}
                 onSelect={(n) => { SFX.uiClick(); setGeoChallengeId(n); }} />
             )}
             <div className="relative flex-1 min-h-0">
@@ -515,6 +520,9 @@ export default function App() {
             onArenaShapeChange={(shape) => { setBlastArena(shape); const first = BLAST_LEVELS.find((l) => l.shape === shape); if (first && BLAST_LEVELS[blastLevel - 1].shape !== shape) setBlastLevel(first.level); }}
             stageLabel={`Blast Level ${blastLevel} · ${BLAST_LEVELS[blastLevel - 1].name}`}
             goalPlanes={BLAST_LEVELS[blastLevel - 1].goalPlanes}
+            materialPool={materialPoolForLevel(blastLevel)}
+            featuredMaterial={newMaterialForLevel(blastLevel)}
+            materialNote={materialNoteForLevel(blastLevel)}
             onBlastProgress={recordBlastProgress}
             onBlastWin={(score, planes) => {
               recordBlastProgress(planes, score);
@@ -535,6 +543,9 @@ export default function App() {
             stageLabel={`Tower Level ${towerLevel} · ${TOWER_LEVELS[towerLevel - 1].name}`}
             targetMeters={TOWER_LEVELS[towerLevel - 1].targetMeters}
             baseSize={TOWER_LEVELS[towerLevel - 1].baseSize}
+            materialPool={materialPoolForLevel(towerLevel)}
+            featuredMaterial={newMaterialForLevel(towerLevel)}
+            materialNote={materialNoteForLevel(towerLevel)}
             onTowerBest={recordTowerBest}
             onTowerWin={(h) => {
               recordTowerBest(h);
@@ -546,8 +557,11 @@ export default function App() {
           />
         )}
         {section === 'geo' && (
-          <GeoViewport mode="playground" bindings={bindings}
+          <GeoViewport key={`geo-${geoChallengeId}`} mode="playground" bindings={bindings}
             geoChallenge={geoChallengeId === 0 ? null : GEO_CHALLENGES[geoChallengeId - 1]}
+            materialPool={materialPoolForGeoChallenge(geoChallengeId === 0 ? null : geoChallengeId)}
+            featuredMaterial={newMaterialForGeoChallenge(geoChallengeId === 0 ? null : geoChallengeId)}
+            materialNote={materialNoteForGeoChallenge(geoChallengeId === 0 ? null : geoChallengeId)}
             onGeoChallengeComplete={(id) => {
               unlockSegmentLevel('highestGeoChallenge', id);
               setToast({ title: `Geo challenge complete: ${GEO_CHALLENGES[id - 1].title}`, key: Date.now() });

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { materialFor } from './textures';
+import { SOLID_PALETTE, materialFor, solidMaterialFor } from './textures';
 import type { BlockKind, MaterialName } from '../host';
 
 export interface Block {
@@ -11,19 +11,21 @@ export interface Block {
   material: MaterialName;
 }
 
-export const MATERIALS: Record<
+export const MATERIAL_PHYSICS: Record<
   MaterialName,
   { density: number; friction: number; restitution: number; color: number; roughness: number }
 > = {
+  solid:  { density: 0.9, friction: 0.8,  restitution: 0.05, color: 0xf59e0b, roughness: 0.42 },
   wood:   { density: 0.6, friction: 0.8,  restitution: 0.05, color: 0xb07a45, roughness: 0.85 },
   stone:  { density: 2.4, friction: 0.9,  restitution: 0.02, color: 0x8a8f96, roughness: 0.95 },
   steel:  { density: 7.8, friction: 0.45, restitution: 0.15, color: 0x5a6b7a, roughness: 0.35 },
   rubber: { density: 1.1, friction: 1.0,  restitution: 0.75, color: 0x33383f, roughness: 0.9 },
   glass:  { density: 2.5, friction: 0.25, restitution: 0.1,  color: 0x9fd4e8, roughness: 0.1 },
+  ceramic:{ density: 2.2, friction: 0.35, restitution: 0.08, color: 0xd97b54, roughness: 0.16 },
   energy: { density: 0.4, friction: 0.35, restitution: 0.35, color: 0x22d3ee, roughness: 0.2 },
 };
 
-const MATERIAL_NAMES = Object.keys(MATERIALS) as MaterialName[];
+const MATERIAL_NAMES = Object.keys(MATERIAL_PHYSICS) as MaterialName[];
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 
 export class Blocks {
@@ -32,6 +34,7 @@ export class Blocks {
   constructor(
     private scene: THREE.Scene,
     private world: RAPIER.World,
+    private materialPool: MaterialName[] = MATERIAL_NAMES,
   ) {}
 
   get count(): number {
@@ -58,9 +61,10 @@ export class Blocks {
         : new THREE.Quaternion().setFromEuler(
             new THREE.Euler(rand(-0.25, 0.25), rand(0, Math.PI * 2), rand(-0.25, 0.25)),
           );
+    const pool = this.materialPool.length > 0 ? this.materialPool : MATERIAL_NAMES;
     const material =
-      forceMaterial ?? MATERIAL_NAMES[Math.floor(Math.random() * MATERIAL_NAMES.length)];
-    const mat = MATERIALS[material];
+      forceMaterial ?? pool[Math.floor(Math.random() * pool.length)];
+    const mat = MATERIAL_PHYSICS[material];
 
     const volume =
       kind === 'sphere'
@@ -95,7 +99,9 @@ export class Blocks {
       );
     }
 
-    let meshMat = materialFor(material);
+    let meshMat = material === 'solid'
+      ? solidMaterialFor(SOLID_PALETTE[Math.floor(Math.random() * SOLID_PALETTE.length)])
+      : materialFor(material);
     let ownsMaterial = false;
     if (material === 'energy') {
       meshMat = meshMat.clone();

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
-import type { BlockKind, GeoScene, PlaygroundSnapshot } from '../host';
+import type { BlockKind, GeoScene, MaterialName, PlaygroundSnapshot } from '../host';
 import { CameraRig } from '../core/cameraRig';
 import { PinchTracker } from '../core/pinch';
 import {
@@ -64,6 +64,7 @@ export class PlaygroundScene implements GeoScene {
     private container: HTMLElement,
     world: RAPIER.World,
     private callbacks: PlaygroundCallbacks,
+    private materialPool: MaterialName[] = ['solid', 'wood', 'stone', 'rubber', 'steel', 'glass', 'ceramic', 'energy'],
   ) {
     this.world = world;
     const w = Math.max(container.clientWidth, 1);
@@ -106,7 +107,7 @@ export class PlaygroundScene implements GeoScene {
     this.scene.add(accentWarm, accentCool);
 
     buildArena(this.scene, this.world);
-    this.blocks = new Blocks(this.scene, this.world);
+    this.blocks = new Blocks(this.scene, this.world, this.materialPool);
 
     // Seed an inviting mixed stack on entry
     const starter: BlockKind[] = ['box', 'plank', 'box', 'cylinder', 'lpiece', 'wedge', 'beam', 'box'];
@@ -123,9 +124,10 @@ export class PlaygroundScene implements GeoScene {
   static async create(
     container: HTMLElement,
     callbacks: PlaygroundCallbacks,
+    materialPool?: MaterialName[],
   ): Promise<PlaygroundScene> {
     await RAPIER.init();
-    return new PlaygroundScene(container, new RAPIER.World({ x: 0, y: -9.81, z: 0 }), callbacks);
+    return new PlaygroundScene(container, new RAPIER.World({ x: 0, y: -9.81, z: 0 }), callbacks, materialPool);
   }
 
   public spawnShape(kind: BlockKind): void {
@@ -135,7 +137,7 @@ export class PlaygroundScene implements GeoScene {
   }
 
   public spawnEnergy(): void {
-    this.blocks.spawn('box', new THREE.Vector3(rand(-3, 3), SPAWN_HEIGHT, rand(-3, 3)), 'energy');
+    this.blocks.spawn('box', new THREE.Vector3(rand(-3, 3), SPAWN_HEIGHT, rand(-3, 3)), this.materialPool.includes('energy') ? 'energy' : undefined);
     SFX.spawn();
     this.emitSnapshot();
   }

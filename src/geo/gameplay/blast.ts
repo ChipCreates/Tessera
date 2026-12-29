@@ -15,7 +15,8 @@ import {
   scheduleNextFrame,
   type RenderPipeline,
 } from '../core/sceneSetup';
-import { MATERIAL_META, materialFor } from '../systems/textures';
+import { MATERIAL_META, SOLID_PALETTE, materialFor, solidMaterialFor } from '../systems/textures';
+import { MATERIAL_PHYSICS } from '../systems/blocks';
 import { addGround, addRectPlinth, plinthMaterial } from '../systems/plinth';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { SFX } from '../../game/sound';
@@ -71,7 +72,7 @@ const PYRAMID_PIECES: PieceBlueprint[] = [
   { name: 'T',         label: 'T-Block',   cells: [[0,0,0],[1,0,0],[2,0,0],[1,0,1]], weight: 6 },
 ];
 
-const MATERIALS: MaterialName[] = ['wood', 'stone', 'steel', 'rubber', 'glass', 'energy'];
+const DEFAULT_POOL: MaterialName[] = ['solid'];
 const NEON = [0x00cfff, 0xff2bd6, 0xff8a00, 0x7c3aed, 0xff2b6a, 0x00ffa3];
 
 interface TrayPiece {
@@ -147,6 +148,8 @@ export class BlastScene implements GeoScene {
     private callbacks: BlastCallbacks,
     arenaShape: 'cube' | 'pyramid' = 'cube',
     isLandscape = false,
+    private materialPool: MaterialName[] = DEFAULT_POOL,
+    private featuredMaterial: MaterialName | null = null,
   ) {
     this.world = world;
     this.goalPlanes = Math.max(1, goalPlanes);
@@ -223,6 +226,8 @@ export class BlastScene implements GeoScene {
     callbacks: BlastCallbacks,
     arenaShape: 'cube' | 'pyramid' = 'cube',
     isLandscape = false,
+    materialPool: MaterialName[] = DEFAULT_POOL,
+    featuredMaterial: MaterialName | null = null,
   ): Promise<BlastScene> {
     await RAPIER.init();
     return new BlastScene(
@@ -232,6 +237,8 @@ export class BlastScene implements GeoScene {
       callbacks,
       arenaShape,
       isLandscape,
+      materialPool,
+      featuredMaterial,
     );
   }
 
@@ -413,6 +420,7 @@ export class BlastScene implements GeoScene {
   }
 
   private makeMaterial(material: MaterialName, hue: number): THREE.MeshPhysicalMaterial {
+    if (material === 'solid') return solidMaterialFor(hue);
     let mat = materialFor(material);
     if (material === 'energy') {
       mat = mat.clone();
@@ -451,8 +459,14 @@ export class BlastScene implements GeoScene {
       }
       const cells: Cell[] = spec.cells.map((c) => [...c] as Cell);
       normalize(cells);
-      const material = MATERIALS[Math.floor(Math.random() * MATERIALS.length)];
-      const hue = NEON[Math.floor(Math.random() * NEON.length)];
+      // Material progression: pool is level-scoped; a newly introduced
+      // material is guaranteed in the first tray so players see it.
+      const material = (i === 0 && this.featuredMaterial)
+        ? this.featuredMaterial
+        : this.materialPool[Math.floor(Math.random() * this.materialPool.length)];
+      const hue = material === 'solid'
+        ? SOLID_PALETTE[Math.floor(Math.random() * SOLID_PALETTE.length)]
+        : NEON[Math.floor(Math.random() * NEON.length)];
       const group = new THREE.Group();
       const piece: TrayPiece = {
         name: spec.name,
@@ -468,6 +482,7 @@ export class BlastScene implements GeoScene {
       this.tray.push(piece);
     }
 
+    this.featuredMaterial = null;
     this.selected = 0;
     this.hover = this.centerHover(this.tray[this.selected]);
     this.refreshTrayMeshes();
@@ -866,6 +881,7 @@ export class BlastScene implements GeoScene {
       const target = this.worldPos(tx, ty, tz);
       mesh.position.set(target.x, target.y + 3.2, target.z);
       mesh.userData.targetY = target.y;
+      mesh.userData.material = piece.material;
       mesh.castShadow = !this.pipeline.isSoftwareGl;
       mesh.receiveShadow = true;
       this.scene.add(mesh);
@@ -934,7 +950,12 @@ export class BlastScene implements GeoScene {
                 z: Math.random() * 8 - 4,
               }),
           );
-          this.world.createCollider(RAPIER.ColliderDesc.cuboid(0.45, 0.45, 0.45), body);
+          const phys = MATERIAL_PHYSICS[(mesh.userData.material as MaterialName) ?? 'solid'];
+          this.world.createCollider(
+            RAPIER.ColliderDesc.cuboid(0.45, 0.45, 0.45)
+              .setDensity(phys.density).setFriction(phys.friction).setRestitution(phys.restitution),
+            body,
+          );
           this.debris.push({ mesh, body, life: 2.3 });
         }
       }
@@ -1024,7 +1045,7 @@ export class BlastScene implements GeoScene {
           cellCount: p.cells.length,
           material: p.material,
           accentHex:
-            p.material === 'energy'
+            p.material === 'energy' || p.material === 'solid'
               ? `#${p.hue.toString(16).padStart(6, '0')}`
               : MATERIAL_META[p.material].swatch,
           used: p.used,

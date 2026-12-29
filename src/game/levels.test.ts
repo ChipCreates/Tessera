@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BLAST_LEVELS, CLASSIC_LEVELS, GEO_CHALLENGES, TOWER_LEVELS, clampLevel, geoChallengeMet, isUnlocked } from './levels';
+import { BLAST_LEVELS, CLASSIC_LEVELS, GEO_CHALLENGES, MATERIAL_ORDER, TOWER_LEVELS, clampLevel, geoChallengeMet, isUnlocked, materialNoteForLevel, materialPoolForCampaignStage, materialPoolForGeoChallenge, materialPoolForLevel, newMaterialForLevel } from './levels';
 
 describe('segment levels', () => {
   it('every segment has several levels with variation', () => {
@@ -23,5 +23,23 @@ describe('segment levels', () => {
     expect(geoChallengeMet(GEO_CHALLENGES[0], 12, 0)).toBe(true);
     expect(geoChallengeMet(GEO_CHALLENGES[0], 11, 9999)).toBe(false);
     expect(geoChallengeMet(GEO_CHALLENGES[1], 0, 30)).toBe(true);
+  });
+  it('material progression: solid first, then one material at a time', () => {
+    expect(materialPoolForLevel(1)).toEqual(['solid']);
+    expect(materialPoolForLevel(3)).toEqual(['solid']);
+    expect(materialPoolForLevel(4)).toEqual(['wood']);
+    expect(materialPoolForLevel(7)).toEqual(['wood', 'stone', 'rubber', 'steel']);
+    expect(materialPoolForLevel(10)).toEqual(MATERIAL_ORDER);
+    expect(materialPoolForLevel(12)).toEqual(MATERIAL_ORDER);
+    expect(newMaterialForLevel(4)).toBe('wood');
+    expect(newMaterialForLevel(10)).toBe('energy');
+    expect(newMaterialForLevel(11)).toBeNull();
+    expect(materialNoteForLevel(2)).toContain('Solid');
+    expect(materialNoteForLevel(7)).toContain('Steel');
+    expect(materialPoolForGeoChallenge(1)).toEqual(['solid']);
+    expect(materialPoolForGeoChallenge(2)).toEqual(['wood', 'stone']);
+    expect(materialPoolForGeoChallenge(null)).toContain('energy');
+    expect(materialPoolForCampaignStage(4)).toEqual(['solid']);
+    expect(materialPoolForCampaignStage(7)).toEqual(['wood']);
   });
 });

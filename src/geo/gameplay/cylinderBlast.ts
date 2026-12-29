@@ -9,7 +9,8 @@ import {
   scheduleNextFrame,
   type RenderPipeline,
 } from '../core/sceneSetup';
-import { MATERIAL_META, materialFor } from '../systems/textures';
+import { MATERIAL_META, SOLID_PALETTE, materialFor, solidMaterialFor } from '../systems/textures';
+import { MATERIAL_PHYSICS } from '../systems/blocks';
 import { addGround, addRoundPlinth, plinthMaterial } from '../systems/plinth';
 import { SFX } from '../../game/sound';
 import { actionForKey, getLiveBindings } from '../../game/bindings';
@@ -54,7 +55,7 @@ const ARC_PIECES: ArcBlueprint[] = [
   { name: 'pillarArc', label: 'Pillar', cells: [[0, 0, 0], [0, 1, 0]], weight: 5 },
 ];
 
-const MATERIALS: MaterialName[] = ['wood', 'stone', 'steel', 'rubber', 'glass', 'energy'];
+const DEFAULT_POOL: MaterialName[] = ['solid'];
 const NEON = [0x00cfff, 0xff2bd6, 0xff8a00, 0x7c3aed, 0xff2b6a, 0x00ffa3];
 
 interface TrayPiece {
@@ -164,6 +165,8 @@ export class CylinderBlastScene implements GeoScene {
     world: RAPIER.World,
     goalRings: number,
     private callbacks: CylinderBlastCallbacks,
+    private materialPool: MaterialName[] = DEFAULT_POOL,
+    private featuredMaterial: MaterialName | null = null,
   ) {
     this.world = world;
     this.goalRings = Math.max(1, goalRings);
@@ -225,6 +228,8 @@ export class CylinderBlastScene implements GeoScene {
     container: HTMLElement,
     goalRings: number,
     callbacks: CylinderBlastCallbacks,
+    materialPool: MaterialName[] = DEFAULT_POOL,
+    featuredMaterial: MaterialName | null = null,
   ): Promise<CylinderBlastScene> {
     await RAPIER.init();
     return new CylinderBlastScene(
@@ -232,6 +237,8 @@ export class CylinderBlastScene implements GeoScene {
       new RAPIER.World({ x: 0, y: -14, z: 0 }),
       goalRings,
       callbacks,
+      materialPool,
+      featuredMaterial,
     );
   }
 
@@ -312,6 +319,7 @@ export class CylinderBlastScene implements GeoScene {
   }
 
   private makeMaterial(material: MaterialName, hue: number): THREE.MeshPhysicalMaterial {
+    if (material === 'solid') return solidMaterialFor(hue);
     let mat = materialFor(material);
     if (material === 'energy') {
       mat = mat.clone();
@@ -344,11 +352,17 @@ export class CylinderBlastScene implements GeoScene {
         name: spec.name,
         label: spec.label,
         cells,
-        material: MATERIALS[Math.floor(Math.random() * MATERIALS.length)],
-        hue: NEON[Math.floor(Math.random() * NEON.length)],
+        material: (i === 0 && this.featuredMaterial)
+          ? this.featuredMaterial
+          : this.materialPool[Math.floor(Math.random() * this.materialPool.length)],
+        hue: SOLID_PALETTE[Math.floor(Math.random() * SOLID_PALETTE.length)],
         used: false,
       });
     }
+    for (const t of this.tray) {
+      if (t.material === 'energy') t.hue = NEON[Math.floor(Math.random() * NEON.length)];
+    }
+    this.featuredMaterial = null;
     this.selected = 0;
     this.centerHover();
     this.updateGhost();
@@ -555,6 +569,7 @@ export class CylinderBlastScene implements GeoScene {
       const mesh = new THREE.Mesh(this.wedgeGeos[rr], mat);
       this.positionWedgeMesh(mesh, rr, ty * LAYER_H + 3.0, ss);
       mesh.userData.targetY = ty * LAYER_H;
+      mesh.userData.material = piece.material;
       mesh.castShadow = !this.pipeline.isSoftwareGl;
       mesh.receiveShadow = true;
       this.scene.add(mesh);
@@ -620,8 +635,11 @@ export class CylinderBlastScene implements GeoScene {
               z: Math.random() * 6 - 3,
             }),
         );
+        const phys = MATERIAL_PHYSICS[(mesh.userData.material as MaterialName) ?? 'solid'];
         this.world.createCollider(
-          RAPIER.ColliderDesc.cuboid(0.45, 0.35, 0.45).setTranslation(
+          RAPIER.ColliderDesc.cuboid(0.45, 0.35, 0.45)
+            .setDensity(phys.density).setFriction(phys.friction).setRestitution(phys.restitution)
+            .setTranslation(
             Math.cos(ang) * midR,
             0.35,
             Math.sin(ang) * midR,
@@ -743,7 +761,7 @@ export class CylinderBlastScene implements GeoScene {
           cellCount: p.cells.length,
           material: p.material,
           accentHex:
-            p.material === 'energy'
+            p.material === 'energy' || p.material === 'solid'
               ? `#${p.hue.toString(16).padStart(6, '0')}`
               : MATERIAL_META[p.material].swatch,
           used: p.used,

@@ -30,6 +30,7 @@ import type {
   BlockKind,
   GeoMode,
   InteractionMode,
+  MaterialName,
   PlaygroundSnapshot,
   TowerSnapshot,
 } from '../geo/host';
@@ -55,6 +56,9 @@ interface GeoViewportProps {
   nextStageLabel?: string;
   bindings?: BindingMap;
   geoChallenge?: GeoChallenge | null;
+  materialPool?: MaterialName[];
+  featuredMaterial?: MaterialName | null;
+  materialNote?: string;
   onGeoChallengeComplete?: (id: number) => void;
 }
 
@@ -195,6 +199,9 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
   bindings = defaultBindings(),
   geoChallenge = null,
   onGeoChallengeComplete,
+  materialPool,
+  featuredMaterial = null,
+  materialNote,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<BlastScene | CylinderBlastScene | TowerScene | PlaygroundScene | null>(null);
@@ -285,8 +292,8 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
           };
           created =
             arenaShape === 'cylinder'
-              ? await CylinderBlastScene.create(container, goalPlanes, cbs)
-              : await BlastScene.create(container, goalPlanes, cbs, arenaShape, isLandscape);
+              ? await CylinderBlastScene.create(container, goalPlanes, cbs, materialPool, featuredMaterial)
+              : await BlastScene.create(container, goalPlanes, cbs, arenaShape, isLandscape, materialPool, featuredMaterial);
         } else if (mode === 'tower') {
           created = await TowerScene.create(container, targetMeters, baseSize, {
             onSnapshot: (s) => {
@@ -298,13 +305,13 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
             onWin: (h) => {
               cbRef.current.onTowerWin?.(h);
             },
-          });
+          }, materialPool, featuredMaterial);
         } else {
           created = await PlaygroundScene.create(container, {
             onSnapshot: (s) => {
               if (!cancelled) setSandboxSnap(s);
             },
-          });
+          }, materialPool);
         }
 
         if (cancelled) {
@@ -329,7 +336,7 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
       sceneRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, arenaShape, goalPlanes, targetMeters, baseSize, nonce]);
+  }, [mode, arenaShape, goalPlanes, targetMeters, baseSize, nonce, materialPool, featuredMaterial]);
 
   // Blast cube is orientation-aware (8×8×24 portrait / 12×8×24 landscape):
   // rotating resizes the live arena in place instead of remounting it.
@@ -653,7 +660,7 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
               <li><strong className="text-white">Goal:</strong> stack pieces past the glowing {targetMeters.toFixed(1)} m beacon line.</li>
               <li><strong className="text-white">Hold it:</strong> keep the tower steady above the line for 2 seconds to win.</li>
               <li><strong className="text-white">Pick &amp; aim:</strong> choose from the tray of 3 (it refills forever), aim with arrows/WASD or the dock, rotate/tip, then drop.</li>
-              <li><strong className="text-white">Materials matter:</strong> heavy steel &amp; stone low for ballast, light wood &amp; rubber up high.</li>
+              <li><strong className="text-white">Materials matter:</strong> solid pieces first; as materials arrive (Wood, Stone, Rubber, Steel…), heavy pieces low for ballast, light pieces up high.</li>
             </ol>
             <p className="text-xs text-slate-400">If it topples, just keep building — height is the score, and the peak is remembered.</p>
             <button type="button" autoFocus onClick={dismissTowerIntro} className="btn-primary w-full rounded-xl py-2.5 px-4 text-sm font-bold">Start building</button>
@@ -708,6 +715,12 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
                       ? 'Tower 3D'
                       : 'Geo Sandbox')}
               </span>
+              {materialNote && (
+                <>
+                  <span className="text-slate-600">·</span>
+                  <span className="text-amber-200 whitespace-nowrap">{materialNote}</span>
+                </>
+              )}
               {mode === 'blast' && blastSnap && (
                 <>
                   <span className="text-slate-600">·</span>
@@ -753,6 +766,12 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
                 <RotateCcw className="w-3.5 h-3.5" />
               </button>
             )}
+          </div>
+        )}
+
+{!isLandscape && materialNote && !loading && !error && (
+          <div className="pointer-events-none absolute top-2 left-2 z-10 surface-dock rounded-lg px-2.5 py-1 text-[11px] text-amber-200">
+            {materialNote}
           </div>
         )}
 

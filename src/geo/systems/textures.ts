@@ -93,6 +93,21 @@ function createEnergyMaterial(): THREE.MeshPhysicalMaterial {
   });
 }
 
+// Solid starter pieces (material progression): uniform physics, solid
+// colors for readability — no texture until real materials arrive.
+export const SOLID_PALETTE = [0xf59e0b, 0x38bdf8, 0x34d399, 0xf472b6, 0xa78bfa, 0xfacc15, 0xfb7185, 0x4ade80];
+const solidCache = new Map<number, THREE.MeshPhysicalMaterial>();
+export function solidMaterialFor(color: number): THREE.MeshPhysicalMaterial {
+  const hit = solidCache.get(color);
+  if (hit) return hit;
+  const mat = new THREE.MeshPhysicalMaterial({
+    color, roughness: 0.42, metalness: 0.0,
+    clearcoat: 0.55, clearcoatRoughness: 0.3, envMapIntensity: 0.9,
+  });
+  solidCache.set(color, mat);
+  return mat;
+}
+
 const cache = new Map<MaterialName, THREE.MeshPhysicalMaterial>();
 
 export function materialFor(name: MaterialName): THREE.MeshPhysicalMaterial {
@@ -104,6 +119,16 @@ export function materialFor(name: MaterialName): THREE.MeshPhysicalMaterial {
 
   if (name === 'energy') {
     mat = createEnergyMaterial();
+  } else if (name === 'solid') {
+    mat = solidMaterialFor(SOLID_PALETTE[0]);
+  } else if (name === 'ceramic') {
+    // Glazed ceramic: hard, glossy, no PBR texture set in the repo —
+    // clearcoat glaze over a warm terracotta-cream body.
+    mat = new THREE.MeshPhysicalMaterial({
+      color: 0xd97b54, roughness: 0.16, metalness: 0.0,
+      clearcoat: 1, clearcoatRoughness: 0.08, envMapIntensity: 1.25,
+      specularIntensity: 1.1,
+    });
   } else if (name === 'glass') {
     mat = createGlassMaterial(isSoftwareGl);
   } else {
@@ -131,10 +156,12 @@ export const MATERIAL_META: Record<
   MaterialName,
   { label: string; swatch: string; densityHint: string }
 > = {
+  solid:  { label: 'Solid',  swatch: '#f59e0b', densityHint: 'Uniform · Starter' },
   wood:   { label: 'Wood',   swatch: '#b87d4b', densityHint: 'Light · High stack' },
   stone:  { label: 'Stone',  swatch: '#8f96a0', densityHint: 'Solid · Mid base' },
   steel:  { label: 'Steel',  swatch: '#6b7e94', densityHint: 'Heavy · Ballast' },
   rubber: { label: 'Rubber', swatch: '#475569', densityHint: 'Grippy · Bouncy' },
   glass:  { label: 'Glass',  swatch: '#7dd3fc', densityHint: 'Slick · Clear' },
+  ceramic:{ label: 'Ceramic',swatch: '#d97b54', densityHint: 'Glazed · Slippery' },
   energy: { label: 'Energy', swatch: '#22d3ee', densityHint: 'Feather · Glow' },
 };

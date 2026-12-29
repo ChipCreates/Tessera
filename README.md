@@ -44,6 +44,14 @@ decision log, and discussion records all live in `docs/`.
   arena height tripled: cube 8×8×24 portrait / 12×8×24 landscape,
   cylinder 12 layers high, pyramid 4 tiers × 3 layers (12 total);
   cameras/fog/zoom reframed for the tall volumes, plane goals unchanged.
+- **Material progression** (Chip, 2026-12-28) — solid pieces first:
+  Blast/Tower Levels 1–3 deal uniform solid-color pieces, then one
+  material from the early GEOMETRIC library joins per level (Wood L4,
+  Stone L5, Rubber L6, Steel L7, Glass L8, Ceramic L9, Energy L10;
+  full library L11–12), each with real density/friction/restitution
+  and PBR or shader finishes, named in the level detail/HUD and
+  guaranteed in the first tray. Campaign 3D and Geo challenges ramp
+  the same way; Geo Free Play has every material.
 - **Arenas upfront** — Blast Levels 1–3 are open from the start (Cube,
   Cylinder with curved wedge pieces, Pyramid with multi-faceted pieces);
   the level bar labels every level with its shape icon/name and the

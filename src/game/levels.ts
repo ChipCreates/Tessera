@@ -1,6 +1,6 @@
 // Per-segment level structure (Chip, 2026-12-28): several levels within
 // each segment, changing it up throughout — not five new games.
-import type { BlastArenaShape } from '../geo/host';
+import type { BlastArenaShape, MaterialName } from '../geo/host';
 import { widthForLevel } from './engine';
 
 export interface ClassicLevel { level: number; name: string; note: string }
@@ -44,4 +44,71 @@ export function geoChallengeMet(c: GeoChallenge, bodies: number, totalMass: numb
   if (c.goalBodies !== undefined) return bodies >= c.goalBodies;
   if (c.goalMass !== undefined) return totalMass >= c.goalMass;
   return false;
+}
+
+// Material progression (Chip, 2026-12-28: "solid pieces at first, then
+// get into the different materials we called out in the early
+// versions"). The early GEOMETRIC material library
+// (docs/design/GEOMETRIC-Product-Vision-Definition-Architecture.md §4.1)
+// is Wood, Steel, Rubber, Glass, Stone, Ceramic, Composite, Energy.
+// Composite is a configurable profile, not a distinct piece material,
+// so the piece progression is the other seven, introduced one at a
+// time after solid-color starter pieces (BLAST-DESIGN onboarding ramp:
+// "Solid colors for now (readability first; real materials return
+// later)").
+export const MATERIAL_ORDER: MaterialName[] = ['wood', 'stone', 'rubber', 'steel', 'glass', 'ceramic', 'energy'];
+export const MATERIAL_LABEL: Record<MaterialName, string> = {
+  solid: 'Solid', wood: 'Wood', stone: 'Stone', rubber: 'Rubber',
+  steel: 'Steel', glass: 'Glass', ceramic: 'Ceramic', energy: 'Energy',
+};
+export const MATERIAL_TRAIT: Record<MaterialName, string> = {
+  solid: 'uniform starter pieces, one physics for all',
+  wood: 'moderate friction, solid stacking',
+  stone: 'heavy and rigid',
+  rubber: 'high friction, strong rebound',
+  steel: 'dense ballast, relatively slick',
+  glass: 'slick and clear',
+  ceramic: 'hard, glazed, slippery',
+  energy: 'feather-light and glowing',
+};
+/** Blast/Tower levels 1-3 are solid pieces; each level from 4 adds one
+ *  material (Wood L4 … Energy L10); 11-12 run the full library. */
+export function materialPoolForLevel(level: number): MaterialName[] {
+  if (level <= 3) return ['solid'];
+  return MATERIAL_ORDER.slice(0, Math.min(MATERIAL_ORDER.length, level - 3));
+}
+export function newMaterialForLevel(level: number): MaterialName | null {
+  return level >= 4 && level <= 10 ? MATERIAL_ORDER[level - 4] : null;
+}
+export function materialNoteForLevel(level: number): string {
+  if (level <= 3) return 'Solid pieces';
+  const fresh = newMaterialForLevel(level);
+  if (fresh) return `New material: ${MATERIAL_LABEL[fresh]} — ${MATERIAL_TRAIT[fresh]}`;
+  return 'All materials';
+}
+/** Geo challenges ramp faster (mass goals need real density early);
+ *  Free Play (null) is the full sandbox library. */
+export function materialPoolForGeoChallenge(id: number | null): MaterialName[] {
+  if (id === null) return ['solid', ...MATERIAL_ORDER];
+  if (id <= 1) return ['solid'];
+  return MATERIAL_ORDER.slice(0, Math.min(MATERIAL_ORDER.length, id));
+}
+export function newMaterialForGeoChallenge(id: number | null): MaterialName | null {
+  if (id === null || id < 2 || id > 7) return null;
+  return MATERIAL_ORDER[id - 1];
+}
+export function materialNoteForGeoChallenge(id: number | null): string {
+  if (id === null) return 'All materials';
+  if (id <= 1) return 'Solid pieces';
+  const fresh = newMaterialForGeoChallenge(id);
+  if (fresh) return `New material: ${MATERIAL_LABEL[fresh]} — ${MATERIAL_TRAIT[fresh]}`;
+  return 'All materials';
+}
+/** Campaign 3D starts at stage 4; stages 4-6 solid, then one material
+ *  per stage on the same curve as Blast/Tower levels. */
+export function materialPoolForCampaignStage(stage: number): MaterialName[] {
+  return materialPoolForLevel(Math.max(1, stage - 3));
+}
+export function materialNoteForCampaignStage(stage: number): string {
+  return materialNoteForLevel(Math.max(1, stage - 3));
 }

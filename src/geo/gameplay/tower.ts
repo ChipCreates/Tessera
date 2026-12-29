@@ -31,7 +31,7 @@ const SHAPE_LABELS: Record<BlockKind, string> = {
   sphere: 'Sphere',
   wedge: 'Wedge',
 };
-const MATERIALS: MaterialName[] = ['wood', 'stone', 'steel', 'rubber'];
+const DEFAULT_POOL: MaterialName[] = ['solid'];
 
 interface TowerTrayPiece {
   shape: BlockKind;
@@ -89,6 +89,8 @@ export class TowerScene implements GeoScene {
     targetMeters: number,
     baseSize: number,
     private callbacks: TowerCallbacks,
+    private materialPool: MaterialName[] = DEFAULT_POOL,
+    private featuredMaterial: MaterialName | null = null,
   ) {
     this.world = world;
     this.target = Math.max(3.0, targetMeters);
@@ -156,7 +158,7 @@ export class TowerScene implements GeoScene {
       RAPIER.ColliderDesc.cuboid(40, 0.5, 40).setTranslation(0, -6.5, 0),
     );
 
-    this.blocks = new Blocks(this.scene, world);
+    this.blocks = new Blocks(this.scene, world, this.materialPool);
 
     // Height & Target marker rings (square outline around base footprint)
     const ringGeo = (half: number) =>
@@ -217,6 +219,8 @@ export class TowerScene implements GeoScene {
     targetMeters: number,
     baseSize: number,
     callbacks: TowerCallbacks,
+    materialPool: MaterialName[] = DEFAULT_POOL,
+    featuredMaterial: MaterialName | null = null,
   ): Promise<TowerScene> {
     await RAPIER.init();
     return new TowerScene(
@@ -225,14 +229,20 @@ export class TowerScene implements GeoScene {
       targetMeters,
       baseSize,
       callbacks,
+      materialPool,
+      featuredMaterial,
     );
   }
 
   private dealTray(): void {
-    this.tray = Array.from({ length: 3 }, () => ({
+    this.tray = Array.from({ length: 3 }, (_, i) => ({
       shape: SHAPES[Math.floor(Math.random() * SHAPES.length)],
-      material: MATERIALS[Math.floor(Math.random() * MATERIALS.length)],
+      // Newly introduced material is guaranteed in the first tray.
+      material: (i === 0 && this.featuredMaterial)
+        ? this.featuredMaterial
+        : this.materialPool[Math.floor(Math.random() * this.materialPool.length)],
     }));
+    this.featuredMaterial = null;
     this.selected = 0;
   }
 

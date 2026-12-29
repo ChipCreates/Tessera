@@ -1,6 +1,7 @@
 import React, { useState, useCallback, useEffect, Suspense, lazy } from 'react';
 import { ArrowRight, Check, Layers, Box, Building2 } from 'lucide-react';
 import { getCampaignStage, type ModeKey } from '../game/engine';
+import { materialNoteForCampaignStage, materialPoolForCampaignStage, newMaterialForLevel } from '../game/levels';
 import { FallingBoard, type GhostMode } from './FallingBoard';
 import { actionForKey, defaultBindings, type BindingMap } from '../game/bindings';
 // Geo (Three.js + Rapier) is code-split: Campaign falling stages and the
@@ -286,6 +287,9 @@ export const CampaignView: React.FC<CampaignViewProps> = ({
             arenaShape={stage.arenaShape ?? 'cube'}
             stageLabel={`Campaign · Stage ${stage.stage}`}
             goalPlanes={stage.goalValue}
+            materialPool={materialPoolForCampaignStage(stage.stage)}
+            featuredMaterial={newMaterialForLevel(Math.max(1, stage.stage - 3))}
+            materialNote={materialNoteForCampaignStage(stage.stage)}
             onBlastProgress={onBlastProgress}
             onBlastWin={handleBlastWin}
             onNextStage={() => advanceToStage(stage.stage + 1)}
@@ -300,6 +304,9 @@ export const CampaignView: React.FC<CampaignViewProps> = ({
             mode="tower"
             stageLabel={`Campaign · Stage ${stage.stage}`}
             targetMeters={stage.goalValue}
+            materialPool={materialPoolForCampaignStage(stage.stage)}
+            featuredMaterial={newMaterialForLevel(Math.max(1, stage.stage - 3))}
+            materialNote={materialNoteForCampaignStage(stage.stage)}
             baseSize={Math.max(5.2, 8.8 - Math.floor((stage.stage - 5) / 2) * 0.6)}
             onTowerBest={onTowerBest}
             onTowerWin={handleTowerWin}
