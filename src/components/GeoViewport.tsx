@@ -655,7 +655,7 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
       {isLandscape && (
         <aside
           key="rail-left"
-          className="order-1 surface-panel rounded-xl flex flex-col gap-2 min-h-0 overflow-y-auto p-2 lg:p-3"
+          className="order-1 surface-panel rounded-xl flex flex-col gap-2 min-h-0 overflow-y-auto overflow-x-hidden p-2 lg:p-2.5"
         >
           {mode === 'blast' && (
             <>
@@ -731,25 +731,27 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
                   <div
                     className="grid gap-1"
                     style={{
-                      gridTemplateColumns: `repeat(${blastSnap.layerCounts.length}, minmax(0, 1fr))`,
+                      gridTemplateColumns: `repeat(${Math.min(blastSnap.layerCounts.length, 6)}, minmax(0, 1fr))`,
                     }}
                   >
                     {blastSnap.layerCounts.map((count, idx) => {
                       const cap = blastSnap.layerCapacities?.[idx] ?? 64;
                       const pct = Math.min(100, (count / Math.max(1, cap)) * 100);
                       const rawLabel = blastSnap.layerLabels?.[idx] ?? `L${idx + 1}`;
-                      // 24 towering layers: label every 4th so the rail stays readable
-                      const label =
-                        blastSnap.layerCounts.length > 12 && idx % 4 !== 3 ? '' : rawLabel;
+                      const showLabel = blastSnap.layerCounts.length <= 12 || idx % 4 === 3;
                       return (
-                        <div key={idx} className="text-center">
+                        <div key={idx} className="text-center min-w-0">
                           <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden mb-0.5">
                             <div
                               className={`h-full ${pct >= 80 ? 'bg-amber-400' : 'bg-sky-400/85'}`}
                               style={{ width: `${pct}%` }}
                             />
                           </div>
-                          <div className="font-mono-num text-[9px] text-slate-400">{label}</div>
+                          {showLabel && (
+                            <div className="font-mono-num text-[8px] text-slate-400 truncate">
+                              {rawLabel}
+                            </div>
+                          )}
                         </div>
                       );
                     })}
@@ -928,7 +930,7 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
       {isLandscape && (
         <aside
           key="rail-right"
-          className="order-3 surface-panel rounded-xl flex flex-col gap-2 min-h-0 overflow-y-auto p-2 lg:p-3"
+          className="order-3 surface-panel rounded-xl flex flex-col gap-2 min-h-0 overflow-y-auto overflow-x-hidden p-2 lg:p-2.5"
         >
           <div className="space-y-1.5">
             <div className="text-[10px] font-semibold tracking-wider uppercase text-slate-400">

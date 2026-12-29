@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, Suspense, lazy } from 'react';
-import { Volume2, VolumeX, Trophy, Settings, CircleHelp, Info, Box, Cylinder, Pyramid, Lock, Menu, X, Calendar } from 'lucide-react';
+import { Volume2, VolumeX, Trophy, Settings, CircleHelp, Info, Box, Cylinder, Pyramid, Menu, X, Calendar } from 'lucide-react';
 import {
   ACHIEVEMENTS_DEF,
   DEFAULT_3D_RECORDS,
@@ -64,6 +64,7 @@ import {
 } from './game/daily';
 import { SettingsModal } from './components/SettingsModal';
 import { HelpModal, AboutModal } from './components/Panels';
+import { LevelPickerBar } from './components/LevelPickerBar';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { useViewportLayout } from './hooks/useViewportLayout';
 import type { BlastArenaShape } from './geo/host';
@@ -91,7 +92,7 @@ const NAV_ITEMS: Array<{ key: AppSection; label: string }> = [
 ];
 
 /** Visible build marker so a merged build is never mistaken for a stale one. */
-export const BUILD_MARKER = 'merged build 2026-12-29 · phase4-daily';
+export const BUILD_MARKER = 'merged build 2026-12-29 · ui-polish';
 
 const SectionLoading: React.FC<{ label: string }> = ({ label }) => (
   <div className="w-full h-full flex items-center justify-center bg-[#070b14] text-slate-300">
@@ -112,52 +113,6 @@ const SHAPE_BLURB: Record<BlastArenaShape, string> = {
   cylinder: 'Cylinder arena — curved wedge pieces, fill a ring',
   pyramid: 'Pyramid arena — multi-faceted pieces, fill a tier',
 };
-
-const LevelBar: React.FC<{
-  label: string; count: number; current: number; highest: number;
-  detail: string; onSelect: (n: number) => void; freeLabel?: string;
-  endlessActive?: boolean; onEndlessSelect?: () => void;
-  starsFor?: (n: number) => number;
-  itemMeta?: (n: number) => { icon?: React.ReactNode; label?: string; title?: string };
-}> = ({ label, count, current, highest, detail, onSelect, freeLabel, endlessActive, onEndlessSelect, starsFor, itemMeta }) => (
-  <div className="shrink-0 border-b border-slate-800/80 bg-[#0b101c] px-2 sm:px-6 py-1.5 flex items-center gap-1.5 overflow-x-auto">
-    <span className="text-[11px] font-semibold tracking-wider uppercase text-slate-500 whitespace-nowrap">{label}</span>
-    {freeLabel && (
-      <button type="button" onClick={() => onSelect(0)}
-        className={`px-2 py-1 rounded-lg text-[11px] font-medium whitespace-nowrap border ${current === 0 ? 'bg-amber-400 text-slate-900 border-amber-300' : 'text-slate-300 border-slate-700 hover:bg-slate-800'}`}>
-        {freeLabel}
-      </button>
-    )}
-    {onEndlessSelect && (
-      <button type="button" onClick={onEndlessSelect}
-        className={`px-2 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap border ${endlessActive ? 'bg-sky-400 text-slate-900 border-sky-300' : 'text-sky-300 border-sky-500/40 hover:bg-slate-800'}`}>
-        ∞ Endless
-      </button>
-    )}
-    {Array.from({ length: count }, (_, i) => i + 1).map((n) => {
-      const locked = n > highest;
-      const meta = itemMeta?.(n);
-      const stars = !locked ? (starsFor?.(n) ?? 0) : 0;
-      const selected = !endlessActive && current === n;
-      return (
-        <button key={n} type="button" disabled={locked} onClick={() => onSelect(n)}
-          title={locked ? `${meta?.title ?? `Level ${n}`} — finish level ${n - 1} to unlock` : `${meta?.title ?? `Level ${n}`}${stars > 0 ? ` · ${stars}/3★` : ''}`}
-          aria-label={meta?.title ?? `Level ${n}`}
-          className={`${meta?.label || stars > 0 ? 'px-2 gap-1' : 'w-7'} h-7 shrink-0 rounded-lg text-[11px] font-semibold border flex items-center justify-center ${selected ? 'bg-amber-400 text-slate-900 border-amber-300' : locked ? 'text-slate-500 border-slate-800 cursor-not-allowed' : 'text-slate-200 border-slate-700 hover:bg-slate-800'}`}>
-          {meta?.icon}
-          <span>{n}{meta?.label ? ` ${meta.label}` : ''}</span>
-          {stars > 0 && (
-            <span className={`text-[9px] tracking-tighter ${selected ? 'text-amber-900' : 'text-amber-400'}`}>
-              {'★'.repeat(stars)}
-            </span>
-          )}
-          {locked && <Lock className="w-3 h-3" />}
-        </button>
-      );
-    })}
-    <span className="ml-1 text-[11px] text-slate-400 whitespace-nowrap">{detail}</span>
-  </div>
-);
 
 
 /** Boot splash (Chip-supplied art): orientation-aware, fades out, tap/key skips.
@@ -809,30 +764,57 @@ export default function App() {
         {(section === 'blast' || section === 'tower' || section === 'geo') && (
           <div className="flex flex-col w-full h-full min-h-0">
             {section === 'blast' && (
-              <LevelBar label="Blast" count={BLAST_LEVELS.length} current={blastLevel}
-                highest={Math.max(3, threeDRecords.highestBlastLevel ?? 1)}
+              <LevelPickerBar
+                segmentLabel="Blast"
+                currentId={blastLevel}
                 endlessActive={blastEndless}
                 onEndlessSelect={() => { SFX.uiClick(); setBlastEndless(true); }}
-                starsFor={(n) => getStars(starMap, 'blast', n)}
-                detail={blastEndless
-                  ? `Endless Arcade · ${SHAPE_BLURB[blastArena]} · All materials · Chase the high score!`
-                  : `Level ${blastLevel} · ${BLAST_LEVELS[blastLevel - 1].name} · ${SHAPE_BLURB[BLAST_LEVELS[blastLevel - 1].shape]} · clear ${BLAST_LEVELS[blastLevel - 1].goalPlanes} ${BLAST_LEVELS[blastLevel - 1].shape === 'cylinder' ? 'ring' : BLAST_LEVELS[blastLevel - 1].shape === 'pyramid' ? 'tier' : 'plane'}${BLAST_LEVELS[blastLevel - 1].goalPlanes === 1 ? '' : 's'} · ${materialNoteForLevel(blastLevel)} · Levels 1–3 open: Cube, Cylinder, Pyramid`}
-                itemMeta={(n) => { const l = BLAST_LEVELS[n - 1]; return { icon: SHAPE_ICONS[l.shape], label: l.shape === 'cylinder' ? 'Cylinder' : l.shape === 'pyramid' ? 'Pyramid' : 'Cube', title: `Level ${n} · ${l.name} · ${SHAPE_BLURB[l.shape]}` }; }}
-                onSelect={(n) => { SFX.uiClick(); setBlastEndless(false); setBlastLevel(n); setBlastArena(BLAST_LEVELS[n - 1].shape); }} />
+                items={BLAST_LEVELS.map((l) => ({
+                  id: l.level,
+                  label: `${l.level}. ${l.name}`,
+                  sublabel: `${l.shape[0].toUpperCase()}${l.shape.slice(1)} · ${l.goalPlanes} ${l.shape === 'cylinder' ? 'ring' : l.shape === 'pyramid' ? 'tier' : 'plane'}${l.goalPlanes === 1 ? '' : 's'}`,
+                  icon: SHAPE_ICONS[l.shape],
+                  locked: l.level > Math.max(3, threeDRecords.highestBlastLevel ?? 1),
+                  stars: getStars(starMap, 'blast', l.level),
+                }))}
+                summary={blastEndless
+                  ? `${SHAPE_BLURB[blastArena]} · All materials · Chase the high score`
+                  : `${SHAPE_BLURB[BLAST_LEVELS[blastLevel - 1].shape]} · ${materialNoteForLevel(blastLevel)}`}
+                onSelect={(n) => { SFX.uiClick(); setBlastEndless(false); setBlastLevel(n); setBlastArena(BLAST_LEVELS[n - 1].shape); }}
+              />
             )}
             {section === 'tower' && (
-              <LevelBar label="Tower" count={TOWER_LEVELS.length} current={towerLevel}
-                highest={threeDRecords.highestTowerLevel ?? 1}
-                starsFor={(n) => getStars(starMap, 'tower', n)}
-                detail={`Level ${towerLevel} · ${TOWER_LEVELS[towerLevel - 1].name} · reach ${TOWER_LEVELS[towerLevel - 1].targetMeters.toFixed(1)} m · ${materialNoteForLevel(towerLevel)}`}
-                onSelect={(n) => { SFX.uiClick(); setTowerLevel(n); }} />
+              <LevelPickerBar
+                segmentLabel="Tower"
+                currentId={towerLevel}
+                items={TOWER_LEVELS.map((l) => ({
+                  id: l.level,
+                  label: `${l.level}. ${l.name}`,
+                  sublabel: `Target ${l.targetMeters.toFixed(1)} m · ${l.baseSize.toFixed(1)} m plinth`,
+                  locked: l.level > (threeDRecords.highestTowerLevel ?? 1),
+                  stars: getStars(starMap, 'tower', l.level),
+                }))}
+                summary={`Reach ${TOWER_LEVELS[towerLevel - 1].targetMeters.toFixed(1)} m · ${materialNoteForLevel(towerLevel)}`}
+                onSelect={(n) => { SFX.uiClick(); setTowerLevel(n); }}
+              />
             )}
             {section === 'geo' && (
-              <LevelBar label="Geo" count={GEO_CHALLENGES.length} current={geoChallengeId}
-                highest={(threeDRecords.highestGeoChallenge ?? 0) + 1} freeLabel="Free Play"
-                starsFor={(n) => getStars(starMap, 'geo', n)}
-                detail={geoChallengeId === 0 ? 'Sandbox — build, balance, break, play · All materials' : `${GEO_CHALLENGES[geoChallengeId - 1].title}: ${GEO_CHALLENGES[geoChallengeId - 1].objective} · ${materialNoteForGeoChallenge(geoChallengeId)}`}
-                onSelect={(n) => { SFX.uiClick(); setGeoChallengeId(n); }} />
+              <LevelPickerBar
+                segmentLabel="Geo"
+                freeLabel="Free Play"
+                currentId={geoChallengeId}
+                items={GEO_CHALLENGES.map((c) => ({
+                  id: c.id,
+                  label: `${c.id}. ${c.title}`,
+                  sublabel: c.objective,
+                  locked: c.id > (threeDRecords.highestGeoChallenge ?? 0) + 1,
+                  stars: getStars(starMap, 'geo', c.id),
+                }))}
+                summary={geoChallengeId === 0
+                  ? 'Sandbox — build, balance, break, play · All materials'
+                  : `${GEO_CHALLENGES[geoChallengeId - 1].objective} · ${materialNoteForGeoChallenge(geoChallengeId)}`}
+                onSelect={(n) => { SFX.uiClick(); setGeoChallengeId(n); }}
+              />
             )}
             <div className="relative flex-1 min-h-0">
             <Suspense fallback={<SectionLoading label={section === 'geo' ? 'Geo' : section === 'blast' ? 'Blast' : 'Tower'} />}>
