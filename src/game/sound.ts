@@ -139,7 +139,17 @@ const createSoundEngine = () => {
     spawn: () => tone(310, 0.045, 'sine', 0.035, 380),
     /** Approved material-specific impact timbres (Chip, 2026-12-29). */
     materialImpact: (
-      material: 'solid' | 'wood' | 'stone' | 'rubber' | 'steel' | 'glass' | 'ceramic' | 'energy',
+      material:
+        | 'solid'
+        | 'wood'
+        | 'stone'
+        | 'rubber'
+        | 'steel'
+        | 'brass'
+        | 'glass'
+        | 'crystal'
+        | 'ceramic'
+        | 'energy',
     ) => {
       try {
         const ac = ensure();
@@ -219,9 +229,15 @@ const createSoundEngine = () => {
             playOsc(1480, null, 0.3, 'triangle', 0.032);
             playOsc(2320, null, 0.22, 'sine', 0.018);
             break;
+          case 'brass':
+            playOsc(495, null, 0.42, 'sine', 0.058);
+            playOsc(1120, null, 0.34, 'triangle', 0.03);
+            playOsc(1890, null, 0.24, 'sine', 0.016);
+            break;
           case 'glass':
-            playOsc(1920, null, 0.3, 'sine', 0.042);
-            playOsc(2890, null, 0.24, 'sine', 0.032);
+          case 'crystal':
+            playOsc(material === 'crystal' ? 2280 : 1920, null, 0.34, 'sine', 0.044);
+            playOsc(material === 'crystal' ? 3420 : 2890, null, 0.26, 'sine', 0.032);
             playOsc(4120, null, 0.16, 'sine', 0.016);
             break;
           case 'ceramic':

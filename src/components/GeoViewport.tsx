@@ -936,6 +936,20 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
                 >
                   + Energy Block
                 </button>
+                <button
+                  type="button"
+                  onClick={() => sandboxScene?.spawnCrystal()}
+                  className="btn-tactile rounded-lg h-8 px-1.5 text-[11px] font-semibold text-purple-300 whitespace-nowrap"
+                >
+                  + Crystal
+                </button>
+                <button
+                  type="button"
+                  onClick={() => sandboxScene?.spawnBrass()}
+                  className="btn-tactile rounded-lg h-8 px-1.5 text-[11px] font-semibold text-amber-300 whitespace-nowrap"
+                >
+                  + Brass
+                </button>
               </div>
             </div>
           )}

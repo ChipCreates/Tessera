@@ -38,6 +38,7 @@ const SHAPE_LABELS: Record<BlockKind, string> = {
   lpiece: 'L-Piece',
   sphere: 'Sphere',
   wedge: 'Wedge',
+  riverrock: 'Rock',
 };
 const DEFAULT_POOL: MaterialName[] = ['solid'];
 

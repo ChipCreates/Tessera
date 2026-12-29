@@ -67,7 +67,9 @@ export class PlaygroundScene implements GeoScene {
     private container: HTMLElement,
     world: RAPIER.World,
     private callbacks: PlaygroundCallbacks,
-    private materialPool: MaterialName[] = ['solid', 'wood', 'stone', 'rubber', 'steel', 'glass', 'ceramic', 'energy'],
+    private materialPool: MaterialName[] = [
+      'solid', 'wood', 'stone', 'rubber', 'steel', 'brass', 'glass', 'crystal', 'ceramic', 'energy',
+    ],
   ) {
     this.world = world;
     const w = Math.max(container.clientWidth, 1);
@@ -141,6 +143,24 @@ export class PlaygroundScene implements GeoScene {
 
   public spawnEnergy(): void {
     const b = this.blocks.spawn('box', new THREE.Vector3(rand(-3, 3), SPAWN_HEIGHT, rand(-3, 3)), this.materialPool.includes('energy') ? 'energy' : undefined);
+    SFX.materialImpact(b.material);
+    this.emitSnapshot();
+  }
+
+  public spawnCrystal(): void {
+    const b = this.blocks.spawn('box', new THREE.Vector3(rand(-3, 3), SPAWN_HEIGHT, rand(-3, 3)), 'crystal');
+    SFX.materialImpact(b.material);
+    this.emitSnapshot();
+  }
+
+  public spawnBrass(): void {
+    const b = this.blocks.spawn('box', new THREE.Vector3(rand(-3, 3), SPAWN_HEIGHT, rand(-3, 3)), 'brass');
+    SFX.materialImpact(b.material);
+    this.emitSnapshot();
+  }
+
+  public spawnRiverRock(): void {
+    const b = this.blocks.spawn('riverrock', new THREE.Vector3(rand(-3, 3), SPAWN_HEIGHT, rand(-3, 3)), 'stone');
     SFX.materialImpact(b.material);
     this.emitSnapshot();
   }

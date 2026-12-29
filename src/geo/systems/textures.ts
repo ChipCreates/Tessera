@@ -302,6 +302,79 @@ function createCeramicMaps(): { map: THREE.CanvasTexture; roughnessMap: THREE.Ca
   };
 }
 
+function createBrushedBrassMaps(): {
+  map: THREE.CanvasTexture;
+  normalMap: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+} {
+  const s = 512;
+  const rng = makeRng(2147);
+  const col = document.createElement('canvas');
+  const hgt = document.createElement('canvas');
+  const rgh = document.createElement('canvas');
+  col.width = col.height = hgt.width = hgt.height = rgh.width = rgh.height = s;
+  const cCtx = col.getContext('2d')!;
+  const hCtx = hgt.getContext('2d')!;
+  const rCtx = rgh.getContext('2d')!;
+
+  const baseGrad = cCtx.createLinearGradient(0, 0, 0, s);
+  baseGrad.addColorStop(0, '#d7b463');
+  baseGrad.addColorStop(0.5, '#c29942');
+  baseGrad.addColorStop(1, '#cea851');
+  cCtx.fillStyle = baseGrad;
+  cCtx.fillRect(0, 0, s, s);
+
+  hCtx.fillStyle = '#808080';
+  hCtx.fillRect(0, 0, s, s);
+  rCtx.fillStyle = '#4c4c4c'; // warm brushed satin brass (~0.30 roughness)
+  rCtx.fillRect(0, 0, s, s);
+
+  for (let y = 0; y < s; y++) {
+    const shade = rng();
+    const alpha = 0.06 + rng() * 0.14;
+    cCtx.fillStyle = shade > 0.5 ? `rgba(255,235,175,${alpha})` : `rgba(118,86,28,${alpha})`;
+    cCtx.fillRect(0, y, s, 1);
+
+    const hv = Math.round(110 + shade * 40);
+    hCtx.fillStyle = `rgb(${hv},${hv},${hv})`;
+    hCtx.fillRect(0, y, s, 1);
+
+    const rv = Math.round(58 + (1 - shade) * 52);
+    rCtx.fillStyle = `rgb(${rv},${rv},${rv})`;
+    rCtx.fillRect(0, y, s, 1);
+  }
+
+  return {
+    map: finishTex(col, true),
+    normalMap: finishTex(heightToNormalCanvas(hgt, 1.15), false),
+    roughnessMap: finishTex(rgh, false),
+  };
+}
+
+/** Jewel-tinted optical crystal palette (Emerald, Sapphire, Amethyst, Ruby, Topaz, Rose). */
+export const CRYSTAL_PALETTE = [0x34d399, 0x38bdf8, 0xa855f7, 0xfb7185, 0xf59e0b, 0xf472b6];
+
+function createCrystalMaterial(isSoftwareGl: boolean, tint = 0xa855f7): THREE.MeshPhysicalMaterial {
+  return new THREE.MeshPhysicalMaterial({
+    color: new THREE.Color(tint),
+    roughness: 0.04,
+    metalness: 0.02,
+    transmission: isSoftwareGl ? 0 : 0.9,
+    thickness: 1.6,
+    ior: 1.58,
+    attenuationColor: new THREE.Color(tint),
+    attenuationDistance: 1.8,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.03,
+    specularIntensity: 1.15,
+    envMapIntensity: isSoftwareGl ? 2.2 : 1.9,
+    emissive: new THREE.Color(tint),
+    emissiveIntensity: isSoftwareGl ? 0.18 : 0.04,
+    transparent: isSoftwareGl,
+    opacity: isSoftwareGl ? 0.62 : 1.0,
+  });
+}
+
 function createGlassMaterial(isSoftwareGl: boolean): THREE.MeshPhysicalMaterial {
   // Optical crystal glass (matching approved swatch #5)
   return new THREE.MeshPhysicalMaterial({
@@ -408,6 +481,20 @@ export function materialFor(name: MaterialName): THREE.MeshPhysicalMaterial {
     });
   } else if (name === 'glass') {
     mat = createGlassMaterial(isSoftwareGl);
+  } else if (name === 'crystal') {
+    mat = createCrystalMaterial(isSoftwareGl, CRYSTAL_PALETTE[0]);
+  } else if (name === 'brass') {
+    const { map, normalMap, roughnessMap } = createBrushedBrassMaps();
+    mat = new THREE.MeshPhysicalMaterial({
+      map,
+      normalMap,
+      normalScale: new THREE.Vector2(0.55, 0.55),
+      roughnessMap,
+      roughness: 1.0,
+      metalness: 0.95,
+      specularIntensity: 1.0,
+      envMapIntensity: 2.3,
+    });
   } else if (name === 'stone') {
     const { map, normalMap, roughnessMap } = createLimestoneMaps();
     mat = new THREE.MeshPhysicalMaterial({
@@ -467,14 +554,16 @@ export const MATERIAL_META: Record<
   MaterialName,
   { label: string; swatch: string; densityHint: string }
 > = {
-  solid:  { label: 'Solid',  swatch: '#d99138', densityHint: 'Uniform · Starter' },
-  wood:   { label: 'Wood',   swatch: '#b87d4b', densityHint: 'Light · High stack' },
-  stone:  { label: 'Stone',  swatch: '#cfc5b4', densityHint: 'Limestone · Mid base' },
-  steel:  { label: 'Steel',  swatch: '#b6bec6', densityHint: 'Brushed · Ballast' },
-  rubber: { label: 'Rubber', swatch: '#3c4046', densityHint: 'Pebbled · Bouncy' },
-  glass:  { label: 'Glass',  swatch: '#cceef7', densityHint: 'Optical · Clear' },
-  ceramic:{ label: 'Ceramic',swatch: '#e2d4be', densityHint: 'Glazed · Slippery' },
-  energy: { label: 'Energy', swatch: '#22d3ee', densityHint: 'Obsidian · Glow' },
+  solid:   { label: 'Solid',   swatch: '#d99138', densityHint: 'Uniform · Starter' },
+  wood:    { label: 'Wood',    swatch: '#b87d4b', densityHint: 'Light · High stack' },
+  stone:   { label: 'Stone',   swatch: '#cfc5b4', densityHint: 'Limestone · Mid base' },
+  steel:   { label: 'Steel',   swatch: '#b6bec6', densityHint: 'Brushed · Ballast' },
+  brass:   { label: 'Brass',   swatch: '#c8a252', densityHint: 'Antique · Heavy' },
+  rubber:  { label: 'Rubber',  swatch: '#3c4046', densityHint: 'Pebbled · Bouncy' },
+  glass:   { label: 'Glass',   swatch: '#cceef7', densityHint: 'Optical · Clear' },
+  crystal: { label: 'Crystal', swatch: '#a855f7', densityHint: 'Jewel · Refractive' },
+  ceramic: { label: 'Ceramic', swatch: '#e2d4be', densityHint: 'Glazed · Slippery' },
+  energy:  { label: 'Energy',  swatch: '#22d3ee', densityHint: 'Obsidian · Glow' },
 };
 
 function disposeMat(mat: THREE.MeshPhysicalMaterial): void {

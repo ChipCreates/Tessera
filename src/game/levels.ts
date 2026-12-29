@@ -88,7 +88,8 @@ export function geoChallengeMet(
 export const MATERIAL_ORDER: MaterialName[] = ['wood', 'stone', 'rubber', 'steel', 'glass', 'ceramic', 'energy'];
 export const MATERIAL_LABEL: Record<MaterialName, string> = {
   solid: 'Solid', wood: 'Wood', stone: 'Stone', rubber: 'Rubber',
-  steel: 'Steel', glass: 'Glass', ceramic: 'Ceramic', energy: 'Energy',
+  steel: 'Steel', brass: 'Brass', glass: 'Glass', crystal: 'Crystal',
+  ceramic: 'Ceramic', energy: 'Energy',
 };
 export const MATERIAL_TRAIT: Record<MaterialName, string> = {
   solid: 'uniform starter pieces, one physics for all',
@@ -96,12 +97,14 @@ export const MATERIAL_TRAIT: Record<MaterialName, string> = {
   stone: 'heavy and rigid',
   rubber: 'high friction, strong rebound',
   steel: 'dense ballast, relatively slick',
+  brass: 'warm antique ballast, resonant',
   glass: 'slick and clear',
+  crystal: 'faceted jewel glass in assorted colors',
   ceramic: 'hard, glazed, slippery',
   energy: 'feather-light and glowing',
 };
 const SOLID_ONLY_POOL: MaterialName[] = ['solid'];
-const FULL_SANDBOX_POOL: MaterialName[] = ['solid', ...MATERIAL_ORDER];
+const FULL_SANDBOX_POOL: MaterialName[] = ['solid', ...MATERIAL_ORDER, 'brass', 'crystal'];
 const LEVEL_POOL_CACHE = new Map<number, MaterialName[]>();
 const GEO_POOL_CACHE = new Map<number, MaterialName[]>();
 

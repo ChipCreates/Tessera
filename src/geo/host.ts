@@ -7,9 +7,19 @@ export type BlastArenaShape = 'cube' | 'cylinder' | 'pyramid';
 
 export type InteractionMode = 'piece' | 'orbit';
 
-export type MaterialName = 'solid' | 'wood' | 'stone' | 'steel' | 'rubber' | 'glass' | 'ceramic' | 'energy';
+export type MaterialName =
+  | 'solid'
+  | 'wood'
+  | 'stone'
+  | 'steel'
+  | 'brass'
+  | 'rubber'
+  | 'glass'
+  | 'crystal'
+  | 'ceramic'
+  | 'energy';
 
-export type BlockKind = 'box' | 'cylinder' | 'sphere' | 'plank' | 'wedge' | 'lpiece' | 'beam';
+export type BlockKind = 'box' | 'cylinder' | 'sphere' | 'plank' | 'wedge' | 'lpiece' | 'beam' | 'riverrock';
 
 export interface BlastTrayItem {
   name: string;

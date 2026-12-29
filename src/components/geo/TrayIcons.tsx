@@ -10,6 +10,7 @@ export const SANDBOX_SHAPES: Array<{ kind: BlockKind; label: string }> = [
   { kind: 'wedge', label: 'Wedge' },
   { kind: 'lpiece', label: 'L-Piece' },
   { kind: 'beam', label: 'Beam' },
+  { kind: 'riverrock', label: 'Rock' },
 ];
 
 export const ARENA_OPTIONS: Array<{

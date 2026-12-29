@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { SOLID_PALETTE, materialFor, solidMaterialFor } from './textures';
+import { CRYSTAL_PALETTE, SOLID_PALETTE, materialFor, solidMaterialFor } from './textures';
 import type { BlockKind, MaterialName } from '../host';
 
 export interface Block {
@@ -18,11 +18,13 @@ export const MATERIAL_PHYSICS: Record<
 > = {
   solid:  { density: 0.9, friction: 0.8,  restitution: 0.05, color: 0xf59e0b, roughness: 0.42 },
   wood:   { density: 0.6, friction: 0.8,  restitution: 0.05, color: 0xb07a45, roughness: 0.85 },
-  stone:  { density: 2.4, friction: 0.9,  restitution: 0.02, color: 0x8a8f96, roughness: 0.95 },
-  steel:  { density: 7.8, friction: 0.45, restitution: 0.15, color: 0x5a6b7a, roughness: 0.35 },
-  rubber: { density: 1.1, friction: 1.0,  restitution: 0.75, color: 0x33383f, roughness: 0.9 },
-  glass:  { density: 2.5, friction: 0.25, restitution: 0.1,  color: 0x9fd4e8, roughness: 0.1 },
-  ceramic:{ density: 2.2, friction: 0.35, restitution: 0.08, color: 0xd97b54, roughness: 0.16 },
+  stone:   { density: 2.4, friction: 0.9,  restitution: 0.02, color: 0x8a8f96, roughness: 0.95 },
+  steel:   { density: 7.8, friction: 0.45, restitution: 0.15, color: 0x5a6b7a, roughness: 0.35 },
+  brass:   { density: 8.5, friction: 0.42, restitution: 0.14, color: 0xc8a252, roughness: 0.3 },
+  rubber:  { density: 1.1, friction: 1.0,  restitution: 0.75, color: 0x33383f, roughness: 0.9 },
+  glass:   { density: 2.5, friction: 0.25, restitution: 0.1,  color: 0x9fd4e8, roughness: 0.1 },
+  crystal: { density: 2.6, friction: 0.22, restitution: 0.12, color: 0xa855f7, roughness: 0.04 },
+  ceramic: { density: 2.2, friction: 0.35, restitution: 0.08, color: 0xd97b54, roughness: 0.16 },
   energy: { density: 0.4, friction: 0.35, restitution: 0.35, color: 0x22d3ee, roughness: 0.2 },
 };
 
@@ -70,7 +72,9 @@ export class Blocks {
     const volume =
       kind === 'sphere'
         ? (4 / 3) * Math.PI * (0.55 * s) ** 3
-        : kind === 'cylinder'
+        : kind === 'riverrock'
+          ? (4 / 3) * Math.PI * (0.58 * s) ** 3 * 0.72
+          : kind === 'cylinder'
           ? Math.PI * (0.5 * s) ** 2 * (1.2 * s)
           : kind === 'plank'
             ? 2.4 * 0.28 * 0.9 * s ** 3
@@ -109,6 +113,15 @@ export class Blocks {
       ownsMaterial = true;
       const hues = [0x00cfff, 0xff2bd6, 0xff8a00, 0x7c3aed, 0xff2b6a, 0x00ffa3];
       meshMat.emissive = new THREE.Color(hues[Math.floor(Math.random() * hues.length)]);
+    } else if (material === 'crystal') {
+      meshMat = meshMat.clone();
+      ownsMaterial = true;
+      const tint = new THREE.Color(
+        CRYSTAL_PALETTE[Math.floor(Math.random() * CRYSTAL_PALETTE.length)],
+      );
+      meshMat.color = tint;
+      meshMat.attenuationColor = tint;
+      meshMat.emissive = tint;
     }
 
     const mesh = new THREE.Mesh(geo, meshMat);
@@ -122,7 +135,7 @@ export class Blocks {
   }
 
   spawnMixed(n: number, height: number): void {
-    const kinds: BlockKind[] = ['box', 'cylinder', 'sphere', 'plank', 'wedge', 'lpiece', 'beam'];
+    const kinds: BlockKind[] = ['box', 'cylinder', 'sphere', 'plank', 'wedge', 'lpiece', 'beam', 'riverrock'];
     for (let i = 0; i < n; i++) {
       this.spawn(
         kinds[i % kinds.length],
@@ -176,6 +189,12 @@ function buildBlockGeometryAndColliders(
   } else if (kind === 'beam') {
     geo = new RoundedBoxGeometry(0.45 * s, 2.6 * s, 0.45 * s, 3, 0.055 * s);
     descs.push(RAPIER.ColliderDesc.cuboid(0.225 * s, 1.3 * s, 0.225 * s));
+  } else if (kind === 'riverrock') {
+    const { geo: rockGeo, points } = riverRockGeometry(s);
+    geo = rockGeo;
+    const hull = RAPIER.ColliderDesc.convexHull(points);
+    if (hull) descs.push(hull);
+    else descs.push(RAPIER.ColliderDesc.ball(0.48 * s));
   } else if (kind === 'wedge') {
     geo = wedgeGeometry(s);
     const hull = RAPIER.ColliderDesc.convexHull(wedgePoints(s));
@@ -191,6 +210,35 @@ function buildBlockGeometryAndColliders(
     descs.push(RAPIER.ColliderDesc.cuboid(s / 2, s / 2, s / 2));
   }
   return { geo, descs };
+}
+
+function riverRockGeometry(s: number): { geo: THREE.BufferGeometry; points: Float32Array } {
+  // Smooth organic water-worn river cobble with randomized triaxial squash & harmonic bulge
+  const geo = new THREE.IcosahedronGeometry(0.62 * s, 2);
+  const pos = geo.getAttribute('position') as THREE.BufferAttribute;
+  const seed = Math.random() * 100;
+  const sx = rand(0.86, 1.32);
+  const sy = rand(0.56, 0.84);
+  const sz = rand(0.82, 1.24);
+  const pts = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const wobble =
+      1 +
+      0.11 * Math.sin(x * 3.1 + seed) * Math.cos(z * 2.7 - seed * 0.4) +
+      0.08 * Math.sin(y * 3.7 + seed * 1.3);
+    const nx = x * sx * wobble;
+    const ny = y * sy * wobble;
+    const nz = z * sz * wobble;
+    pos.setXYZ(i, nx, ny, nz);
+    pts[i * 3] = nx;
+    pts[i * 3 + 1] = ny;
+    pts[i * 3 + 2] = nz;
+  }
+  geo.computeVertexNormals();
+  return { geo, points: pts };
 }
 
 function wedgePoints(s: number): Float32Array {
