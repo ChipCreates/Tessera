@@ -24,6 +24,7 @@ decision log, and discussion records all live in `docs/`.
 - Achievements and per-mode high scores, persisted in SQLite (see Storage)
 - Synthesized sound effects and original arcade chiptune music (no audio files; music on/off + volume in Settings, M mutes all)
 - **Icon + splash** — Chip-supplied TESSERA icon (launcher/PWA/Tauri/Android/iOS) and orientation-aware boot splash (vertical portrait, horizontal landscape; tap to skip).
+- **Header logo** — Chip-supplied Gemini logo lockup (transparent TESSERA title + blocks + tagline, trimmed/optimized WebP, SW-precached) replaces the header icon+title; responsive heights (desktop/landscape/portrait), also shown in About. Source in `assets/brand/logo-source.png`.
 - **Panels** — header gear opens Settings (sound/mute, ghost piece,
   music on/off + volume, remappable key bindings with conflict
   detection, all persisted), ? opens Help (every segment, the widening

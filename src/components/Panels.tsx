@@ -65,7 +65,7 @@ export const HelpModal: React.FC<{open:boolean;onClose:()=>void;bindings:Binding
 
 export const AboutModal: React.FC<{open:boolean;onClose:()=>void;buildMarker:string}> = ({open,onClose,buildMarker})=>(
   <Shell open={open} onClose={onClose} title="About Tessera" icon={<Info className="w-5 h-5 text-sky-300"/>}>
-    <img src="./brand/icon-256.png" alt="Tessera icon" className="w-24 h-24 rounded-2xl mx-auto" />
+    <img src="./brand/logo.webp" srcSet="./brand/logo-512.webp 512w, ./brand/logo.webp 1024w" sizes="(max-width: 640px) 90vw, 448px" alt="Tessera — 3D Block Blast & Tower Game" className="w-full max-w-md mx-auto" />
     <p><strong className="text-white">Tessera</strong> is a Grey Harbor falling-block puzzle that grows outward — from a classic 10-wide well, through a campaign, into 3D Blast and Tower, ending at Geo, the physics playground at the back of the bus.</p>
     <section>
       <h3 className="font-display text-base font-bold text-white mb-1">The harbor laws</h3>
@@ -86,7 +86,7 @@ export const AboutModal: React.FC<{open:boolean;onClose:()=>void;buildMarker:str
         <li>Music and sound effects are synthesized in-game — an original arcade chiptune, no audio files.</li>
         <li>Fonts: Bricolage Grotesque, Plus Jakarta Sans, JetBrains Mono — SIL Open Font License, self-hosted.</li>
         <li>3D textures: Poly Haven, CC0 (wood, stone, steel, rubber).</li>
-        <li>Icon and splash art supplied by Chip.</li>
+        <li>Icon, splash, and header logo art supplied by Chip (logo via Gemini).</li>
         <li>Built with React, Three.js, and Rapier physics.</li>
       </ul>
     </section>

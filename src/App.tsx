@@ -62,7 +62,7 @@ const NAV_ITEMS: Array<{ key: AppSection; label: string }> = [
 ];
 
 /** Visible build marker so a merged build is never mistaken for a stale one. */
-export const BUILD_MARKER = 'merged build 2026-12-28 · materials';
+export const BUILD_MARKER = 'merged build 2026-12-28 · logo';
 
 const SectionLoading: React.FC<{ label: string }> = ({ label }) => (
   <div className="w-full h-full flex items-center justify-center bg-[#070b14] text-slate-300">
@@ -339,37 +339,34 @@ export default function App() {
 
       {/* Strict 3-Zone Top Navigation Bar */}
       <header
-        className={`shrink-0 px-1.5 min-[420px]:px-2 sm:px-6 border-b border-slate-800/90 bg-[#0a0f1a] flex items-center justify-between gap-1.5 min-[420px]:gap-2.5 sm:gap-8 z-30 ${
-          isCompactHeight ? 'h-10' : 'h-12 sm:h-14'
+        className={`shrink-0 px-1.5 min-[420px]:px-2 sm:px-3 lg:px-6 border-b border-slate-800/90 bg-[#0a0f1a] flex items-center justify-between gap-1 min-[420px]:gap-2 sm:gap-3 lg:gap-8 z-30 ${
+          isCompactHeight ? 'h-11' : 'h-14 sm:h-20'
         }`}
       >
-        {/* Zone 1: Single-line Brand Wordmark */}
+        {/* Zone 1: Gemini logo lockup (Chip-supplied, transparent) */}
         <button
           type="button"
           onClick={() => {
             SFX.uiClick();
             setSection('classic');
           }}
-          className="flex items-center gap-2 whitespace-nowrap shrink-0 text-left group"
+          className="flex items-center whitespace-nowrap shrink-0 text-left group py-0.5"
           aria-label="Tessera Home"
         >
-          <span className="w-7 h-7 rounded-lg bg-gradient-to-br from-sky-400 to-indigo-600 flex items-center justify-center shrink-0">
-            <svg viewBox="0 0 24 24" className="w-4 h-4 fill-white" aria-hidden="true">
-              <rect x="3" y="3" width="7" height="7" rx="1.2" />
-              <rect x="14" y="3" width="7" height="7" rx="1.2" opacity="0.7" />
-              <rect x="3" y="14" width="7" height="7" rx="1.2" opacity="0.7" />
-              <rect x="14" y="14" width="7" height="7" rx="1.2" />
-            </svg>
-          </span>
-          <span className="hidden sm:inline font-display text-lg font-extrabold tracking-tight text-white">
-            Tessera
-          </span>
+          <img
+            src="./brand/logo.webp"
+            srcSet="./brand/logo-512.webp 512w, ./brand/logo.webp 1024w"
+            sizes="(max-width: 639px) 96px, 220px"
+            alt="Tessera — 3D Block Blast & Tower Game"
+            className={`${isCompactHeight ? 'h-9 sm:h-9' : 'h-6 min-[420px]:h-8 sm:h-[4.5rem]'} w-auto max-w-[64px] min-[420px]:max-w-[92px] sm:max-w-[110px] lg:max-w-[230px] object-contain`}
+            draggable={false}
+          />
         </button>
 
         {/* Zone 2: Clean Single-Line Text Mode Navigation */}
         <nav
           aria-label="Game Modes"
-          className="flex items-center gap-1.5 min-[420px]:gap-3.5 sm:gap-7 overflow-x-auto h-full min-w-0"
+          className="flex items-center gap-1 min-[420px]:gap-2.5 sm:gap-4 lg:gap-7 overflow-x-auto h-full min-w-0"
         >
           {NAV_ITEMS.map((item) => {
             const active = section === item.key;
