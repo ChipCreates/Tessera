@@ -280,19 +280,33 @@ function wedgePoints(s: number): Float32Array {
 }
 
 function wedgeGeometry(s: number): THREE.BufferGeometry {
-  const a = 0.6 * s, b = 0.6 * s, c = 0.5 * s;
-  const v: number[] = [
-    -a, -b, -c, a, -b, c, a, -b, -c, -a, -b, -c, -a, -b, c, a, -b, c,
-    -a, -b, -c, -a, b, -c, -a, b, c, -a, -b, -c, -a, b, c, -a, -b, c,
-    a, -b, -c, a, -b, c, -a, b, c, a, -b, -c, -a, b, c, -a, b, -c,
-    -a, -b, -c, a, -b, -c, -a, b, -c,
-    -a, -b, c, -a, b, c, a, -b, c,
-  ];
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
-  const uv: number[] = [];
-  for (let i = 0; i < v.length; i += 3) uv.push(v[i] / s + 0.5, v[i + 1] / s + 0.5);
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  // Single watertight chamfered triangular prism via ExtrudeGeometry.
+  // The old hand-coded vertex list had EVERY face wound inside-out, causing
+  // backface culling to make facets vanish and flake out as you orbited.
+  const a = 0.6 * s;
+  const b = 0.6 * s;
+  const c = 0.5 * s;
+  const bv = 0.04 * s;
+  const shape = new THREE.Shape();
+  shape.moveTo(-a + bv, -b + bv);
+  shape.lineTo(a - bv * 1.4, -b + bv);
+  shape.lineTo(-a + bv, b - bv * 1.4);
+  shape.closePath();
+
+  const depth = c * 2 - bv * 2;
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth,
+    bevelEnabled: true,
+    bevelThickness: bv,
+    bevelSize: bv,
+    bevelSegments: 2,
+    curveSegments: 2,
+  });
+  geo.translate(0, 0, -depth / 2);
+  const uv = geo.getAttribute('uv') as THREE.BufferAttribute;
+  for (let i = 0; i < uv.count; i++) {
+    uv.setXY(i, uv.getX(i) / s + 0.5, uv.getY(i) / s + 0.5);
+  }
   geo.computeVertexNormals();
   return geo;
 }
