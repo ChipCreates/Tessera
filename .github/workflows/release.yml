@@ -10,6 +10,14 @@ on:
         description: 'Release tag to build/attach assets to (e.g. v0.1.0)'
         required: true
         default: 'v0.1.0'
+      targets:
+        description: 'Which targets to build (all or android)'
+        required: false
+        default: 'all'
+        type: choice
+        options:
+          - all
+          - android
 
 permissions:
   contents: write
@@ -36,6 +44,7 @@ jobs:
   desktop:
     name: Desktop (${{ matrix.platform }})
     needs: create-release
+    if: github.event_name != 'workflow_dispatch' || inputs.targets != 'android'
     strategy:
       fail-fast: false
       matrix:
@@ -96,6 +105,7 @@ jobs:
   web-pwa:
     name: Web / PWA Bundle
     needs: create-release
+    if: github.event_name != 'workflow_dispatch' || inputs.targets != 'android'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
