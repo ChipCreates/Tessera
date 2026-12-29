@@ -9,6 +9,7 @@ interface GeoOverlaysProps {
   onNextStage?: () => void;
   nextStageLabel: string;
   onRestart: () => void;
+  onKeepBuilding?: () => void;
 }
 
 export const GeoOverlays: React.FC<GeoOverlaysProps> = ({
@@ -19,6 +20,7 @@ export const GeoOverlays: React.FC<GeoOverlaysProps> = ({
   onNextStage,
   nextStageLabel,
   onRestart,
+  onKeepBuilding,
 }) => (
   <>
     {mode === 'blast' && blastSnap && (blastSnap.won || blastSnap.over) && (
@@ -117,23 +119,34 @@ export const GeoOverlays: React.FC<GeoOverlaysProps> = ({
               </div>
             </div>
           </div>
-          <div className="flex gap-2.5 justify-center">
-            {towerSnap.won && onNextStage && (
+          <div className="flex flex-col gap-2">
+            {towerSnap.won && onKeepBuilding && (
               <button
                 type="button"
-                onClick={onNextStage}
-                className="btn-primary flex-1 rounded-xl py-2.5 px-4 text-xs font-bold whitespace-nowrap"
+                onClick={onKeepBuilding}
+                className="w-full rounded-xl py-2.5 px-4 text-xs font-bold border border-amber-400/60 bg-amber-400/15 hover:bg-amber-400/25 text-amber-200 whitespace-nowrap transition-colors"
               >
-                {nextStageLabel}
+                Keep Building (Record Run)
               </button>
             )}
-            <button
-              type="button"
-              onClick={onRestart}
-              className={`${towerSnap.over ? 'btn-primary' : 'btn-tactile text-white'} flex-1 rounded-xl py-2.5 px-4 text-xs font-bold whitespace-nowrap`}
-            >
-              {towerSnap.over ? 'Retry Tower' : 'Build Again'}
-            </button>
+            <div className="flex gap-2.5 justify-center">
+              {towerSnap.won && onNextStage && (
+                <button
+                  type="button"
+                  onClick={onNextStage}
+                  className="btn-primary flex-1 rounded-xl py-2.5 px-4 text-xs font-bold whitespace-nowrap"
+                >
+                  {nextStageLabel}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onRestart}
+                className={`${towerSnap.over ? 'btn-primary' : 'btn-tactile text-white'} flex-1 rounded-xl py-2.5 px-4 text-xs font-bold whitespace-nowrap`}
+              >
+                {towerSnap.over ? 'Retry Tower' : 'Build Again'}
+              </button>
+            </div>
           </div>
         </div>
       </div>

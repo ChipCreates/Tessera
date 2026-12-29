@@ -1,6 +1,7 @@
 import React from 'react';
-import { MODES, type ModeKey } from '../../game/engine';
+import { MODES, type ClassicVariant, type ModeKey } from '../../game/engine';
 import { CLASSIC_LEVELS } from '../../game/levels';
+import { formatRaceTime } from '../../game/stars';
 import { SFX } from '../../game/sound';
 
 interface CampaignMeta {
@@ -11,6 +12,10 @@ interface CampaignMeta {
 interface FallingOverlaysProps {
   phase: 'menu' | 'playing' | 'paused' | 'gameover' | 'stage_clear';
   campaign?: CampaignMeta;
+  variant?: ClassicVariant;
+  onVariantChange?: (v: ClassicVariant) => void;
+  elapsedMs?: number;
+  sprintBestMs?: number;
   activeModeKey: ModeKey;
   highScores: Record<ModeKey, number>;
   score: number;
@@ -30,6 +35,10 @@ interface FallingOverlaysProps {
 export const FallingOverlays: React.FC<FallingOverlaysProps> = ({
   phase,
   campaign,
+  variant = 'marathon',
+  onVariantChange,
+  elapsedMs = 0,
+  sprintBestMs,
   activeModeKey,
   highScores,
   score,
@@ -61,9 +70,39 @@ export const FallingOverlays: React.FC<FallingOverlaysProps> = ({
           Tessera
         </h1>
         {!isCompactHeight && (
-          <p className="text-xs sm:text-sm text-slate-400 mb-5 max-w-[340px] leading-relaxed">
-            Classic 4-tile tetrominoes and 12 pentominoes. The well starts 10 cols wide and widens +2 every level. Choose a tier to begin.
+          <p className="text-xs sm:text-sm text-slate-400 mb-3 max-w-[360px] leading-relaxed">
+            {variant === 'sprint'
+              ? 'Clear 40 lines as fast as possible. Beat your best split time.'
+              : variant === 'blitz'
+                ? 'Score as many points as you can in 2 minutes flat.'
+                : 'Classic 4-tile tetrominoes and 12 pentominoes. The well starts 10 cols wide and widens +2 every level.'}
           </p>
+        )}
+
+        {onVariantChange && (
+          <div className="mb-3 flex rounded-xl bg-slate-900/90 border border-slate-800 p-1 gap-1 w-full max-w-[340px]">
+            {([
+              { key: 'marathon', label: 'Marathon' },
+              { key: 'sprint', label: 'Sprint 40L' },
+              { key: 'blitz', label: 'Blitz 2m' },
+            ] as Array<{ key: ClassicVariant; label: string }>).map((v) => (
+              <button
+                key={v.key}
+                type="button"
+                onClick={() => {
+                  SFX.uiClick();
+                  onVariantChange(v.key);
+                }}
+                className={`flex-1 rounded-lg py-1.5 text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                  variant === v.key
+                    ? 'bg-amber-400 text-slate-900'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                {v.label}
+              </button>
+            ))}
+          </div>
         )}
 
         <div
@@ -163,6 +202,68 @@ export const FallingOverlays: React.FC<FallingOverlaysProps> = ({
               Change Mode
             </button>
           )}
+        </div>
+      </div>
+    )}
+
+    {phase === 'stage_clear' && !campaign && (
+      <div className="absolute inset-0 bg-[#090d16]/92 flex flex-col items-center justify-center p-5 text-center z-20">
+        <div className="text-xs font-semibold text-emerald-400 mb-1">
+          {variant === 'sprint' ? '40-Line Sprint Complete' : '2-Minute Blitz Complete'}
+        </div>
+        <h2 className="font-display text-2xl font-bold text-white mb-4">
+          {variant === 'sprint' ? formatRaceTime(elapsedMs) : score.toLocaleString()}
+        </h2>
+        <div className="w-full max-w-[240px] surface-panel rounded-xl p-3.5 mb-5 space-y-2 text-xs">
+          {variant === 'sprint' ? (
+            <>
+              <div className="flex justify-between">
+                <span className="text-slate-400">Time</span>
+                <span className="font-mono-num font-bold text-emerald-300">
+                  {formatRaceTime(elapsedMs)}
+                </span>
+              </div>
+              {sprintBestMs !== undefined && (
+                <div className="flex justify-between">
+                  <span className="text-slate-400">Best Split</span>
+                  <span className="font-mono-num font-bold text-amber-300">
+                    {formatRaceTime(sprintBestMs)}
+                  </span>
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="flex justify-between">
+              <span className="text-slate-400">Final Score</span>
+              <span className="font-mono-num font-bold text-amber-300">
+                {score.toLocaleString()}
+              </span>
+            </div>
+          )}
+          <div className="flex justify-between">
+            <span className="text-slate-400">Lines</span>
+            <span className="font-mono-num font-bold text-sky-300">{lines}</span>
+          </div>
+          <div className="flex justify-between">
+            <span className="text-slate-400">Mode</span>
+            <span className="font-semibold text-slate-200">{MODES[activeModeKey].label}</span>
+          </div>
+        </div>
+        <div className="flex flex-col gap-2.5 w-44">
+          <button
+            type="button"
+            onClick={() => onStartGame(activeModeKey)}
+            className="btn-primary rounded-xl py-2.5 text-xs font-bold whitespace-nowrap"
+          >
+            Run Again
+          </button>
+          <button
+            type="button"
+            onClick={onReturnToMenu}
+            className="btn-tactile rounded-xl py-2.5 text-xs font-semibold text-slate-300 whitespace-nowrap"
+          >
+            Mode Select
+          </button>
         </div>
       </div>
     )}

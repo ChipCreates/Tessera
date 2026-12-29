@@ -3,6 +3,8 @@ import {
   COLS,
   ROWS,
   MODES,
+  SPRINT_GOAL_LINES,
+  BLITZ_DURATION_MS,
   emptyBoard,
   rotateMatrix,
   spawnPiece,
@@ -15,14 +17,18 @@ import {
   pullFromBag,
   fullRows,
   clearRows,
+  isBoardEmpty,
+  linesForLevel,
   resizeBoard,
   computeGridDimensions,
   effectiveColsForLevel,
   type ActivePiece,
   type Board,
+  type ClassicVariant,
   type ModeKey,
   type PieceDef,
 } from '../game/engine';
+import { formatRaceTime } from '../game/stars';
 import { SFX } from '../game/sound';
 import { MUSIC } from '../game/music';
 import { UnifiedControlDock } from './UnifiedControlDock';
@@ -67,8 +73,12 @@ interface FallingBoardProps {
   onStartLevelChange?: (level: number) => void;
   onLevelReached?: (level: number) => void;
   onGameOver?: (summary: { mode: ModeKey; score: number; lines: number; level: number }) => void;
+  sprintBestMs?: Partial<Record<ModeKey, number>>;
+  onSprintComplete?: (mode: ModeKey, elapsedMs: number) => void;
   dasMs?: number;
   arrMs?: number;
+  showTouchPad?: boolean;
+  onShowTouchPadChange?: (show: boolean) => void;
 }
 
 export const FallingBoard: React.FC<FallingBoardProps> = ({
@@ -86,14 +96,21 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
   onStartLevelChange,
   onLevelReached,
   onGameOver,
+  sprintBestMs,
+  onSprintComplete,
   dasMs = 140,
   arrMs = 35,
+  showTouchPad: showTouchPadProp,
+  onShowTouchPadChange,
 }) => {
   const activeModeKey: ModeKey = campaign ? campaign.modeKey : modeKey;
 
   const [phase, setPhase] = useState<'menu' | 'playing' | 'paused' | 'gameover' | 'stage_clear'>(
     campaign ? 'playing' : 'menu',
   );
+  const [variant, setVariant] = useState<ClassicVariant>('marathon');
+  const [elapsedMs, setElapsedMs] = useState(0);
+  const elapsedRef = useRef(0);
   const [board, setBoard] = useState<Board>(emptyBoard);
   const [active, setActive] = useState<ActivePiece | null>(null);
   const [nextQueue, setNextQueue] = useState<PieceDef[]>([]);
@@ -102,10 +119,21 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
   const [score, setScore] = useState(0);
   const [lines, setLines] = useState(0);
   const [level, setLevel] = useState(campaign?.startLevel ?? startLevel);
-  useEffect(() => { MUSIC.setLevel(level); if (!campaign) onLevelReached?.(level); }, [level]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    MUSIC.setLevel(phase === 'playing' ? level : 1);
+    if (!campaign && phase === 'playing') onLevelReached?.(level);
+  }, [level, phase]); // eslint-disable-line react-hooks/exhaustive-deps
   const [clearingRows, setClearingRows] = useState<number[]>([]);
   const [boardPop, setBoardPop] = useState(false);
-  const [showTouchPad, setShowTouchPad] = useState(true);
+  const [localTouchPad, setLocalTouchPad] = useState(true);
+  const showTouchPad = showTouchPadProp ?? localTouchPad;
+  const setShowTouchPad = useCallback(
+    (next: boolean) => {
+      if (onShowTouchPadChange) onShowTouchPadChange(next);
+      else setLocalTouchPad(next);
+    },
+    [onShowTouchPadChange],
+  );
   const { isLandscape, isCompactHeight } = useViewportLayout();
   const stageRef = useRef<HTMLElement | null>(null);
   const [gridSize, setGridSize] = useState<{ cols: number; rows: number }>({
@@ -139,8 +167,11 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
   const gameStartLevelRef = useRef(campaign?.startLevel ?? startLevel);
   const widenTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const bannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const boardPopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lockTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lockResetsRef = useRef(0);
+  const levelProgressRef = useRef(0);
   const lastMoveWasRotateRef = useRef(false);
   const comboRef = useRef(-1);
   const b2bRef = useRef(false);
@@ -216,12 +247,21 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
       gameStartLevelRef.current = initialLevel;
       if (widenTimerRef.current) clearTimeout(widenTimerRef.current);
       if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
+      if (clearTimerRef.current) {
+        clearTimeout(clearTimerRef.current);
+        clearTimerRef.current = null;
+      }
+      if (boardPopTimerRef.current) {
+        clearTimeout(boardPopTimerRef.current);
+        boardPopTimerRef.current = null;
+      }
       setWidening(false);
       setAnimatingWidth(false);
       setLevelBanner(null);
       setCallout(null);
       comboRef.current = -1;
       b2bRef.current = false;
+      levelProgressRef.current = 0;
       lastMoveWasRotateRef.current = false;
       const rows = fillRef.current.rows;
       const cols = effectiveColsForLevel(initialLevel, fillRef.current.cols);
@@ -235,6 +275,8 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
       setScore(0);
       setLines(0);
       setLevel(initialLevel);
+      setElapsedMs(0);
+      elapsedRef.current = 0;
       setClearingRows([]);
       setPhase('playing');
       SFX.uiClick();
@@ -357,13 +399,25 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
     if (score >= 10000) onUnlockAchievement('score_10000');
   }, [score, activeModeKey, campaign, onRecordHighScore, onUnlockAchievement]);
 
+  const lockPieceRef = useRef<(pieceToLock: ActivePiece | null) => void>(() => {});
+
   const resetLockTimerIfGrounded = useCallback((b: Board, piece: ActivePiece) => {
-    if (collides(b, piece.shape, piece.x, piece.y + 1)) {
-      if (lockTimerRef.current && lockResetsRef.current < 10) {
+    if (!collides(b, piece.shape, piece.x, piece.y + 1)) {
+      if (lockTimerRef.current) {
         clearTimeout(lockTimerRef.current);
         lockTimerRef.current = null;
-        lockResetsRef.current += 1;
       }
+      return;
+    }
+    if (lockTimerRef.current && lockResetsRef.current < 10) {
+      clearTimeout(lockTimerRef.current);
+      lockResetsRef.current += 1;
+      lockTimerRef.current = setTimeout(() => {
+        lockTimerRef.current = null;
+        if (stateRef.current.phase === 'playing') {
+          lockPieceRef.current(stateRef.current.active);
+        }
+      }, 460);
     }
   }, []);
 
@@ -452,9 +506,15 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
         setActive(null);
         setClearingRows(clearedRows);
         setBoardPop(true);
-        setTimeout(() => setBoardPop(false), 160);
+        if (boardPopTimerRef.current) clearTimeout(boardPopTimerRef.current);
+        boardPopTimerRef.current = setTimeout(() => {
+          boardPopTimerRef.current = null;
+          setBoardPop(false);
+        }, 160);
 
         const count = clearedRows.length;
+        const boardAfterClear = clearRows(nextBoard, clearedRows);
+        const perfectClear = isBoardEmpty(boardAfterClear);
         const wasB2b = b2bRef.current;
         const res = scoreForAction({
           linesCleared: count,
@@ -463,20 +523,30 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
           combo: comboRef.current,
           b2b: wasB2b,
           boardCols,
+          perfectClear,
         });
         comboRef.current = res.nextCombo;
         b2bRef.current = res.nextB2b;
         const newScore = curScore + res.gained;
         const newLines = curLines + count;
-        const newLevel = curCampaign
-          ? curCampaign.startLevel + Math.floor(newLines / 5)
-          : gameStartLevelRef.current + Math.floor(newLines / 10);
+        let newLevel = curLevel;
+        if (curCampaign) {
+          newLevel = curCampaign.startLevel + Math.floor(newLines / 5);
+        } else {
+          levelProgressRef.current += count;
+          const needed = linesForLevel(boardCols);
+          if (levelProgressRef.current >= needed) {
+            levelProgressRef.current -= needed;
+            newLevel = curLevel + 1;
+          }
+        }
 
         if (res.label || res.nextCombo >= 1) {
           const title = res.label ?? `COMBO ×${res.nextCombo + 1}`;
           const parts: string[] = [];
           if (wasB2b && res.isDifficult) parts.push('BACK-TO-BACK');
           if (res.label && res.nextCombo >= 1) parts.push(`COMBO ×${res.nextCombo + 1}`);
+          if (perfectClear) parts.push(`+${(1800 * curLevel).toLocaleString()} ALL CLEAR`);
           showCallout(title, parts.length > 0 ? parts.join(' · ') : undefined);
         }
 
@@ -493,7 +563,9 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
           onUnlockAchievement('pentomino_pioneer');
         }
 
-        setTimeout(() => {
+        if (clearTimerRef.current) clearTimeout(clearTimerRef.current);
+        clearTimerRef.current = setTimeout(() => {
+          clearTimerRef.current = null;
           const filtered = clearRows(nextBoard, clearedRows);
           setClearingRows([]);
           if (curCampaign && newLines >= curCampaign.goalLines) {
@@ -502,6 +574,14 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
             setPhase('stage_clear');
             SFX.stageClear();
             curCampaign.onStageComplete(newScore, newLines);
+            return;
+          }
+          if (!curCampaign && variant === 'sprint' && newLines >= SPRINT_GOAL_LINES) {
+            setBoard(filtered);
+            setActive(null);
+            setPhase('stage_clear');
+            SFX.stageClear();
+            onSprintComplete?.(curMode, elapsedRef.current);
             return;
           }
           if (newLevel > curLevel) {
@@ -563,8 +643,9 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
         spawnNext(nextBoard);
       }
     },
-    [drawPiece, onUnlockAchievement, showCallout, onGameOver],
+    [drawPiece, onUnlockAchievement, showCallout, onGameOver, variant, onSprintComplete],
   );
+  lockPieceRef.current = lockPiece;
 
   const movePiece = useCallback(
     (dx: number, dy: number, isSoftDrop = false) => {
@@ -573,6 +654,7 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
       if (!collides(b, act.shape, act.x + dx, act.y + dy)) {
         lastMoveWasRotateRef.current = false;
         const moved = { ...act, x: act.x + dx, y: act.y + dy };
+        stateRef.current.active = moved;
         setActive(moved);
         if (dx !== 0) {
           SFX.move();
@@ -582,6 +664,26 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
         return true;
       }
       return false;
+    },
+    [resetLockTimerIfGrounded],
+  );
+
+  const slideToWall = useCallback(
+    (dx: -1 | 1) => {
+      const { phase: p, board: b, active: act, clearingRows: cr, widening: wd } = stateRef.current;
+      if (p !== 'playing' || !act || cr.length > 0 || wd) return false;
+      let nx = act.x;
+      while (!collides(b, act.shape, nx + dx, act.y)) {
+        nx += dx;
+      }
+      if (nx === act.x) return false;
+      lastMoveWasRotateRef.current = false;
+      const moved = { ...act, x: nx };
+      stateRef.current.active = moved;
+      setActive(moved);
+      SFX.move();
+      resetLockTimerIfGrounded(b, moved);
+      return true;
     },
     [resetLockTimerIfGrounded],
   );
@@ -613,7 +715,10 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
     if (p !== 'playing' || !act || cr.length > 0 || wd) return;
     const gy = getGhostY(b, act);
     const dist = gy - act.y;
-    if (dist > 0) setScore((s) => s + dist * 2);
+    if (dist > 0) {
+      lastMoveWasRotateRef.current = false;
+      setScore((s) => s + dist * 2);
+    }
     SFX.drop();
     lockPiece({ ...act, y: gy });
   }, [lockPiece]);
@@ -668,27 +773,65 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
       } else if (!lockTimerRef.current) {
         lockTimerRef.current = setTimeout(() => {
           lockTimerRef.current = null;
-          lockPiece(stateRef.current.active);
+          if (stateRef.current.phase === 'playing') {
+            lockPiece(stateRef.current.active);
+          }
         }, 460);
       }
     }, interval);
     return () => clearInterval(timer);
   }, [phase, level, hasActive, clearingRows.length, widening, lockPiece]);
 
+  // Race timer for Sprint 40L & 2-Min Blitz
+  useEffect(() => {
+    if (campaign || phase !== 'playing' || variant === 'marathon') return;
+    let last = performance.now();
+    const id = window.setInterval(() => {
+      const now = performance.now();
+      const dt = now - last;
+      last = now;
+      elapsedRef.current += dt;
+      if (variant === 'blitz' && elapsedRef.current >= BLITZ_DURATION_MS) {
+        elapsedRef.current = BLITZ_DURATION_MS;
+        setElapsedMs(BLITZ_DURATION_MS);
+        setPhase('stage_clear');
+        setActive(null);
+        SFX.stageClear();
+        const cur = stateRef.current;
+        if (cur.score > 0) {
+          onGameOver?.({ mode: cur.modeKey, score: cur.score, lines: cur.lines, level: cur.level });
+        }
+        return;
+      }
+      setElapsedMs(elapsedRef.current);
+    }, 100);
+    return () => window.clearInterval(id);
+  }, [campaign, phase, variant, onGameOver]);
+
+  // Cancel any pending lock timeout immediately if the game pauses or ends
+  useEffect(() => {
+    if (phase !== 'playing' && lockTimerRef.current) {
+      clearTimeout(lockTimerRef.current);
+      lockTimerRef.current = null;
+    }
+  }, [phase]);
+
   useEffect(
     () => () => {
       clearTimeout(lockTimerRef.current ?? undefined);
       if (widenTimerRef.current) clearTimeout(widenTimerRef.current);
       if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
+      if (clearTimerRef.current) clearTimeout(clearTimerRef.current);
+      if (boardPopTimerRef.current) clearTimeout(boardPopTimerRef.current);
       if (calloutTimerRef.current) clearTimeout(calloutTimerRef.current);
     },
     [],
   );
 
-  // Keyboard controls with user-tunable DAS/ARR auto-repeat
+  // Keyboard controls with user-tunable DAS/ARR auto-repeat (supports 0 ms instant-wall ARR)
   useEffect(() => {
     const DAS_MS = Math.max(60, Math.min(240, dasMs));
-    const ARR_MS = Math.max(12, Math.min(80, arrMs));
+    const rawArr = Math.max(0, Math.min(80, arrMs));
     const timers = new Map<
       string,
       { delay: ReturnType<typeof setTimeout> | null; repeat: ReturnType<typeof setInterval> | null }
@@ -703,7 +846,7 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
       }
     };
 
-    const startRepeat = (action: string, fn: () => void) => {
+    const startRepeat = (action: string, fn: () => void, instantFn?: () => void) => {
       if (timers.has(action)) return;
       fn();
       const entry: {
@@ -711,7 +854,13 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
         repeat: ReturnType<typeof setInterval> | null;
       } = { delay: null, repeat: null };
       entry.delay = setTimeout(() => {
-        entry.repeat = setInterval(fn, ARR_MS);
+        if (rawArr === 0 && instantFn) {
+          instantFn();
+          entry.repeat = setInterval(instantFn, 16);
+        } else {
+          const intervalMs = rawArr === 0 ? 16 : Math.max(10, rawArr);
+          entry.repeat = setInterval(fn, intervalMs);
+        }
       }, DAS_MS);
       timers.set(action, entry);
     };
@@ -720,12 +869,14 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
       for (const a of [...timers.keys()]) stopRepeat(a);
     };
 
-    const moveAction = (key: string): { action: string; fn: () => void } | null => {
+    const moveAction = (
+      key: string,
+    ): { action: string; fn: () => void; instantFn?: () => void } | null => {
       switch (actionForKey(bindings, 'falling', key)) {
         case 'falling.left':
-          return { action: 'left', fn: () => movePiece(-1, 0) };
+          return { action: 'left', fn: () => movePiece(-1, 0), instantFn: () => slideToWall(-1) };
         case 'falling.right':
-          return { action: 'right', fn: () => movePiece(1, 0) };
+          return { action: 'right', fn: () => movePiece(1, 0), instantFn: () => slideToWall(1) };
         case 'falling.down':
           return { action: 'down', fn: () => movePiece(0, 1, true) };
         default:
@@ -751,7 +902,7 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
       if (move) {
         if (move.action === 'left') stopRepeat('right');
         if (move.action === 'right') stopRepeat('left');
-        startRepeat(move.action, move.fn);
+        startRepeat(move.action, move.fn, move.instantFn);
       } else if (e.repeat) {
         return;
       } else if (action === 'falling.rotateCw') {
@@ -779,7 +930,7 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
       window.removeEventListener('blur', stopAll);
       stopAll();
     };
-  }, [movePiece, rotatePiece, hardDrop, holdPiece, bindings, dasMs, arrMs]);
+  }, [movePiece, slideToWall, rotatePiece, hardDrop, holdPiece, bindings, dasMs, arrMs]);
 
   // Touch & swipe gestures
   const onTouchStart = (e: React.TouchEvent) => {
@@ -902,6 +1053,14 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
 
   const activeCols = board[0]?.length ?? gridSize.cols;
   const activeRows = board.length || gridSize.rows;
+  const inDanger = useMemo(() => {
+    if (phase !== 'playing') return false;
+    const topRows = Math.min(4, board.length);
+    for (let r = 0; r < topRows; r++) {
+      if (board[r]?.some((c) => c !== null)) return true;
+    }
+    return false;
+  }, [board, phase]);
   // Explicit px box (square cells) so a widening can transition the outer
   // width while the inner grid, already at the new column count and
   // centered, is revealed by the sliding walls — no cell squash, and the
@@ -941,11 +1100,24 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
 
             <div className="flex items-center gap-3 text-xs">
               <div>
-                <span className="text-slate-400 mr-1">{campaign ? 'Goal' : 'Lines'}</span>
+                <span className="text-slate-400 mr-1">
+                  {campaign ? 'Goal' : variant === 'sprint' ? 'Left' : 'Lines'}
+                </span>
                 <span className="font-mono-num font-semibold text-emerald-300">
-                  {campaign ? `${Math.min(lines, campaign.goalLines)}/${campaign.goalLines}` : lines}
+                  {campaign
+                    ? `${Math.min(lines, campaign.goalLines)}/${campaign.goalLines}`
+                    : variant === 'sprint'
+                      ? `${Math.max(0, SPRINT_GOAL_LINES - lines)}`
+                      : lines}
                 </span>
               </div>
+              {!campaign && variant !== 'marathon' && (
+                <div className="font-mono-num font-semibold text-sky-300">
+                  {formatRaceTime(
+                    variant === 'blitz' ? Math.max(0, BLITZ_DURATION_MS - elapsedMs) : elapsedMs,
+                  )}
+                </div>
+              )}
               <div>
                 <span className="font-mono-num font-bold text-amber-300">
                   {score.toLocaleString()}
@@ -1189,7 +1361,7 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
             data-widening={widening || undefined}
             className={`relative rounded-xl overflow-hidden border border-slate-700/70 shadow-2xl shadow-black/60 ${
               boardPop ? 'board-pop' : ''
-            } ${widening ? 'board-widening' : ''}`}
+            } ${widening ? 'board-widening' : inDanger ? 'board-danger' : ''}`}
             style={{
               width: boardW ?? `min(100cqw, calc(100cqh * ${activeCols} / ${activeRows}))`,
               height: boardH ?? `min(100cqh, calc(100cqw * ${activeRows} / ${activeCols}))`,
@@ -1260,6 +1432,10 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
             <FallingOverlays
               phase={phase}
               campaign={campaign}
+              variant={campaign ? undefined : variant}
+              onVariantChange={campaign ? undefined : setVariant}
+              elapsedMs={elapsedMs}
+              sprintBestMs={sprintBestMs?.[activeModeKey]}
               activeModeKey={activeModeKey}
               highScores={highScores}
               score={score}
@@ -1296,15 +1472,25 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
                 </div>
               </div>
               <div>
-                <div className="text-[9px] text-slate-400 uppercase">Lines</div>
+                <div className="text-[9px] text-slate-400 uppercase">
+                  {variant === 'sprint' ? '40L' : 'Lines'}
+                </div>
                 <div className="font-mono-num text-sm font-semibold text-emerald-300">
-                  {lines}
+                  {variant === 'sprint' ? `${Math.min(lines, SPRINT_GOAL_LINES)}` : lines}
                 </div>
               </div>
               <div>
-                <div className="text-[9px] text-slate-400 uppercase">Cols</div>
+                <div className="text-[9px] text-slate-400 uppercase">
+                  {variant !== 'marathon' && !campaign ? 'Time' : 'Cols'}
+                </div>
                 <div className="font-mono-num text-sm font-semibold text-amber-300">
-                  {activeCols}
+                  {variant !== 'marathon' && !campaign
+                    ? formatRaceTime(
+                        variant === 'blitz'
+                          ? Math.max(0, BLITZ_DURATION_MS - elapsedMs)
+                          : elapsedMs,
+                      )
+                    : activeCols}
                 </div>
               </div>
             </div>

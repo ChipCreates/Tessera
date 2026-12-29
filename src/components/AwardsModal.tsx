@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, Trophy, Check, Trash2 } from 'lucide-react';
+import { X, Trophy, Check, Trash2, Calendar, Copy, Play } from 'lucide-react';
 import { ACHIEVEMENTS_DEF, MODES, type ModeKey, type ThreeDRecords } from '../game/engine';
 import {
   LEADERBOARD_CATEGORIES,
@@ -9,6 +9,15 @@ import {
   type LeaderboardCategory,
   type LeaderboardEntry,
 } from '../game/leaderboard';
+import {
+  buildDailyShareCard,
+  computeDailyStreak,
+  dailyDoneCount,
+  getDailyChallenges,
+  todayKey,
+  type DailyLog,
+} from '../game/daily';
+import { totalStars, type StarMap } from '../game/stars';
 
 interface AwardsModalProps {
   open: boolean;
@@ -16,11 +25,14 @@ interface AwardsModalProps {
   highScores: Record<ModeKey, number>;
   threeDRecords: ThreeDRecords;
   unlocked: Record<string, boolean>;
+  starMap?: StarMap;
+  dailyLog?: DailyLog;
+  onLaunchDaily?: (kind: 'classic' | 'blast' | 'tower') => void;
   leaderboard: LeaderboardEntry[];
   playerName: string;
   onPlayerNameChange: (name: string) => void;
   onClearCategory: (category: LeaderboardCategory) => void;
-  initialTab?: 'awards' | 'leaderboard';
+  initialTab?: 'awards' | 'leaderboard' | 'daily';
 }
 
 export const AwardsModal: React.FC<AwardsModalProps> = ({
@@ -29,20 +41,25 @@ export const AwardsModal: React.FC<AwardsModalProps> = ({
   highScores,
   threeDRecords,
   unlocked,
+  starMap = {},
+  dailyLog = {},
+  onLaunchDaily,
   leaderboard,
   playerName,
   onPlayerNameChange,
   onClearCategory,
   initialTab = 'awards',
 }) => {
-  const [tab, setTab] = useState<'awards' | 'leaderboard'>(initialTab);
+  const [tab, setTab] = useState<'awards' | 'leaderboard' | 'daily'>(initialTab);
   const [cat, setCat] = useState<LeaderboardCategory>('classic-standard');
   const [confirmClear, setConfirmClear] = useState(false);
+  const [copied, setCopied] = useState(false);
 
   React.useEffect(() => {
     if (open) {
       setTab(initialTab);
       setConfirmClear(false);
+      setCopied(false);
     }
   }, [open, initialTab]);
 
@@ -53,6 +70,22 @@ export const AwardsModal: React.FC<AwardsModalProps> = ({
   const spatialAch = ACHIEVEMENTS_DEF.filter((a) => a.category === '3D & Campaign');
   const catEntries = entriesForCategory(leaderboard, cat);
   const catMeta = LEADERBOARD_CATEGORIES.find((c) => c.key === cat)!;
+  const today = todayKey();
+  const daily = getDailyChallenges(today);
+  const todayEntry = dailyLog[today];
+  const streak = computeDailyStreak(dailyLog, today);
+  const starsTotal = totalStars(starMap);
+
+  const handleCopyDaily = () => {
+    const text = buildDailyShareCard(today, todayEntry);
+    navigator.clipboard?.writeText(text).then(
+      () => {
+        setCopied(true);
+        setTimeout(() => setCopied(false), 1800);
+      },
+      () => {},
+    );
+  };
 
   return (
     <div
@@ -69,7 +102,7 @@ export const AwardsModal: React.FC<AwardsModalProps> = ({
         {/* Header with Tabs */}
         <div className="px-4 sm:px-5 py-3.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2.5">
           <h2 className="font-display text-lg font-bold text-white whitespace-nowrap">
-            {tab === 'leaderboard' ? 'High Scores' : 'Records & Awards'}
+            {tab === 'leaderboard' ? 'High Scores' : tab === 'daily' ? 'Harbor Daily' : 'Records & Awards'}
           </h2>
           <button
             type="button"
@@ -93,6 +126,17 @@ export const AwardsModal: React.FC<AwardsModalProps> = ({
             </button>
             <button
               type="button"
+              onClick={() => setTab('daily')}
+              className={`flex-1 sm:flex-none px-2.5 py-1 rounded-md text-xs font-semibold transition-colors whitespace-nowrap ${
+                tab === 'daily'
+                  ? 'bg-amber-400 text-slate-900'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              Daily ({dailyDoneCount(todayEntry)}/3)
+            </button>
+            <button
+              type="button"
               onClick={() => setTab('awards')}
               className={`flex-1 sm:flex-none px-2.5 py-1 rounded-md text-xs font-semibold transition-colors whitespace-nowrap ${
                 tab === 'awards'
@@ -106,7 +150,95 @@ export const AwardsModal: React.FC<AwardsModalProps> = ({
         </div>
 
         <div className="p-5 overflow-y-auto space-y-5">
-          {tab === 'leaderboard' ? (
+          {tab === 'daily' ? (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2 text-slate-300">
+                  <Calendar className="w-4 h-4 text-sky-300" />
+                  <span className="font-mono-num font-bold text-white">{today}</span>
+                  <span className="text-slate-500">·</span>
+                  <span className="text-amber-300 font-semibold">
+                    {streak > 0 ? `${streak}-day streak` : 'Seeded offline'}
+                  </span>
+                  <span className="text-slate-500">·</span>
+                  <span className="text-emerald-300 font-mono-num font-semibold">
+                    {starsTotal}★ total
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleCopyDaily}
+                  className="btn-tactile px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-200 flex items-center gap-1.5"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>{copied ? 'Copied!' : 'Copy Card'}</span>
+                </button>
+              </div>
+
+              <div className="space-y-2.5">
+                {([
+                  {
+                    kind: 'classic' as const,
+                    title: 'Daily Classic',
+                    sub: daily.classic.label,
+                    done: todayEntry?.classic
+                      ? `${todayEntry.classic.score.toLocaleString()} pts`
+                      : null,
+                  },
+                  {
+                    kind: 'blast' as const,
+                    title: 'Daily Blast 3D',
+                    sub: daily.blast.label,
+                    done: todayEntry?.blast
+                      ? `${todayEntry.blast.score.toLocaleString()} pts`
+                      : null,
+                  },
+                  {
+                    kind: 'tower' as const,
+                    title: 'Daily Tower 3D',
+                    sub: daily.tower.label,
+                    done: todayEntry?.tower
+                      ? `${todayEntry.tower.height.toFixed(1)} m`
+                      : null,
+                  },
+                ]).map((row) => (
+                  <div
+                    key={row.kind}
+                    className={`surface-panel rounded-xl px-4 py-3 flex items-center justify-between gap-3 border ${
+                      row.done ? 'border-emerald-500/40' : 'border-slate-800/80'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-white flex items-center gap-2">
+                        {row.done && <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
+                        <span>{row.title}</span>
+                      </div>
+                      <div className="text-[11px] text-slate-400 mt-0.5 truncate">
+                        {row.sub}
+                        {row.done ? ` · Today: ${row.done}` : ''}
+                      </div>
+                    </div>
+                    {onLaunchDaily && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onLaunchDaily(row.kind);
+                          onClose();
+                        }}
+                        className="btn-primary rounded-lg px-3 py-1.5 text-xs font-bold flex items-center gap-1 shrink-0"
+                      >
+                        <Play className="w-3 h-3" />
+                        <span>Play</span>
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+              <p className="text-[11px] text-slate-500 leading-relaxed">
+                Same local date seed on every device — no accounts, no servers, no internet required.
+              </p>
+            </div>
+          ) : tab === 'leaderboard' ? (
             <>
               {/* Category Selector Pills */}
               <div className="flex flex-wrap gap-1.5">

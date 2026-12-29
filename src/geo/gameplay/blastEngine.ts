@@ -55,6 +55,8 @@ export function allOrientations(cells: BlastCell[]): BlastCell[][] {
 /**
  * Compute the lowest valid landing layer for a polyomino dropped at (gx, gz),
  * or null if out of bounds, over maxLayers, or blocked by an invalid tier cell.
+ * When `phaseThrough` is true (Energy material trait), the piece can drop
+ * directly into the lowest empty valid pocket beneath overhangs.
  */
 export function computeDropHeight<T>(
   grid: (T | null)[][][],
@@ -65,10 +67,31 @@ export function computeDropHeight<T>(
   gx: number,
   gz: number,
   isValidCell: (x: number, y: number, z: number) => boolean,
+  phaseThrough = false,
 ): number | null {
   for (const [cx, , cz] of cells) {
     if (gx + cx < 0 || gx + cx >= width || gz + cz < 0 || gz + cz >= depth) return null;
   }
+
+  if (phaseThrough) {
+    for (let baseY = 0; baseY < maxLayers; baseY++) {
+      let fits = true;
+      for (const [cx, cy, cz] of cells) {
+        const ty = baseY + cy;
+        if (ty < 0 || ty >= maxLayers || !isValidCell(gx + cx, ty, gz + cz)) {
+          fits = false;
+          break;
+        }
+        if (grid[ty][gx + cx][gz + cz] !== null) {
+          fits = false;
+          break;
+        }
+      }
+      if (fits) return baseY;
+    }
+    return null;
+  }
+
   let landY = 0;
   for (const [cx, cy, cz] of cells) {
     let colTop = 0;
@@ -87,4 +110,46 @@ export function computeDropHeight<T>(
     if (grid[ty][gx + cx][gz + cz] !== null) return null;
   }
   return landY;
+}
+
+export interface BlastPlaneBonusResult {
+  gained: number;
+  heavyBonus: number;
+  monolith: boolean;
+  dominantMaterial: string | null;
+}
+
+/**
+ * Compute plane-clear score with material progression bonuses:
+ * - Heavy Ballast: +25 pts per Steel or Stone cell in cleared planes.
+ * - Monolith (2×): if a single non-solid material makes up >= 50% of cleared cells.
+ */
+export function scoreBlastClear(
+  planeCapacity: number,
+  clearedPlanes: number,
+  clearedMaterials: string[],
+): BlastPlaneBonusResult {
+  const base = clearedPlanes * (planeCapacity * 10) * clearedPlanes;
+  const counts = new Map<string, number>();
+  let heavyCells = 0;
+  for (const m of clearedMaterials) {
+    counts.set(m, (counts.get(m) ?? 0) + 1);
+    if (m === 'steel' || m === 'stone') heavyCells++;
+  }
+  let dominantMaterial: string | null = null;
+  let dominantCount = 0;
+  for (const [mat, cnt] of counts.entries()) {
+    if (mat === 'solid') continue;
+    if (cnt > dominantCount) {
+      dominantCount = cnt;
+      dominantMaterial = mat;
+    }
+  }
+  const monolith =
+    clearedMaterials.length > 0 &&
+    dominantMaterial !== null &&
+    dominantCount / clearedMaterials.length >= 0.5;
+  const heavyBonus = heavyCells * 25;
+  const gained = (monolith ? base * 2 : base) + heavyBonus;
+  return { gained, heavyBonus, monolith, dominantMaterial };
 }

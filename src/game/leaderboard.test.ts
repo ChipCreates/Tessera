@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   MAX_LEADERBOARD_ENTRIES,
+  STORAGE_KEY_LEADERBOARD,
+  STORAGE_KEY_PLAYER_NAME,
   addLeaderboardEntry,
   entriesForCategory,
   formatLeaderboardScore,
@@ -9,6 +11,7 @@ import {
   sanitizePlayerName,
   type LeaderboardEntry,
 } from './leaderboard';
+import { KNOWN_STORAGE_KEYS } from './storage';
 
 describe('leaderboard', () => {
   it('sanitizes player names cleanly', () => {
@@ -46,5 +49,10 @@ describe('leaderboard', () => {
   it('formats Tower heights in meters and other scores as integers', () => {
     expect(formatLeaderboardScore(6.42, 'tower')).toBe('6.4 m');
     expect(formatLeaderboardScore(12500, 'blast')).toBe('12,500');
+  });
+
+  it('registers leaderboard and player name keys for localStorage fallback hydration', () => {
+    expect(KNOWN_STORAGE_KEYS).toContain(STORAGE_KEY_LEADERBOARD);
+    expect(KNOWN_STORAGE_KEYS).toContain(STORAGE_KEY_PLAYER_NAME);
   });
 });

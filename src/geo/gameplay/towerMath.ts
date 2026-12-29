@@ -65,10 +65,10 @@ export function blockTopY(kind: BlockKind, posY: number, q: QuatLike, scale = 1)
       Math.abs(ryx) * (0.9 * scale) +
       Math.abs(ryy) * (0.3 * scale) +
       Math.abs(ryz) * (0.45 * scale);
-    const legCenterY = ryx * (-0.6 * scale);
+    const legCenterY = ryx * (-0.6 * scale) + ryy * (0.3 * scale);
     const legHalfY =
       Math.abs(ryx) * (0.3 * scale) +
-      Math.abs(ryy) * (0.9 * scale) +
+      Math.abs(ryy) * (0.6 * scale) +
       Math.abs(ryz) * (0.45 * scale);
     return posY + Math.max(footCenterY + footHalfY, legCenterY + legHalfY);
   }
@@ -91,6 +91,77 @@ export function blockTopY(kind: BlockKind, posY: number, q: QuatLike, scale = 1)
   }
 
   return posY + Math.abs(ryx) * hx + Math.abs(ryy) * hy + Math.abs(ryz) * hz;
+}
+
+/**
+ * Distance from a block's local center down to its lowest rotated world-space point.
+ * Used by Tower 3D so pieces drop from a consistent clearance above the target surface.
+ */
+export function blockBottomExtent(kind: BlockKind, q: QuatLike, scale = 1): number {
+  if (kind !== 'lpiece') {
+    return blockTopY(kind, 0, q, scale);
+  }
+  const ryx = 2 * (q.x * q.y + q.w * q.z);
+  const ryy = 1 - 2 * (q.x * q.x + q.z * q.z);
+  const ryz = 2 * (q.y * q.z - q.w * q.x);
+  const footCenterY = ryy * (-0.6 * scale);
+  const footHalfY =
+    Math.abs(ryx) * (0.9 * scale) +
+    Math.abs(ryy) * (0.3 * scale) +
+    Math.abs(ryz) * (0.45 * scale);
+  const legCenterY = ryx * (-0.6 * scale) + ryy * (0.3 * scale);
+  const legHalfY =
+    Math.abs(ryx) * (0.3 * scale) +
+    Math.abs(ryy) * (0.6 * scale) +
+    Math.abs(ryz) * (0.45 * scale);
+  return -Math.min(footCenterY - footHalfY, legCenterY - legHalfY);
+}
+
+export interface SettledBlockInfo {
+  kind: BlockKind;
+  x: number;
+  y: number;
+  z: number;
+  top: number;
+  q: QuatLike;
+}
+
+/**
+ * Orientation-agnostic Bridge Span detector for Geo Sandbox Challenge 3:
+ * returns true when any settled Plank sits horizontally at y >= 1.0 m with
+ * supporting blocks beneath both ends along the plank's own rotated long axis.
+ */
+export function detectBridgeSpan(settledBlocks: SettledBlockInfo[]): boolean {
+  for (const b of settledBlocks) {
+    if (b.kind !== 'plank' || b.y < 1.0) continue;
+    // World-space direction of plank's local +X (2.4m long axis)
+    const { x: qx, y: qy, z: qz, w: qw } = b.q;
+    const ax = 1 - 2 * (qy * qy + qz * qz);
+    const az = 2 * (qx * qz - qw * qy);
+    const horizLen = Math.hypot(ax, az);
+    // Reject nearly vertical planks
+    if (horizLen < 0.5) continue;
+    const ux = ax / horizLen;
+    const uz = az / horizLen;
+    const px = -uz;
+    const pz = ux;
+
+    let supportNeg = false;
+    let supportPos = false;
+    for (const s of settledBlocks) {
+      if (s === b || s.y >= b.y - 0.15) continue;
+      if (Math.abs(s.top - (b.y - 0.14)) > 0.45) continue;
+      const dx = s.x - b.x;
+      const dz = s.z - b.z;
+      const across = Math.abs(dx * px + dz * pz);
+      if (across > 1.1) continue;
+      const along = dx * ux + dz * uz;
+      if (along <= -0.25 && along >= -1.6) supportNeg = true;
+      if (along >= 0.25 && along <= 1.6) supportPos = true;
+    }
+    if (supportNeg && supportPos) return true;
+  }
+  return false;
 }
 
 /** True when a rigid body has had time to fall and is calm enough to count as settled tower height. */

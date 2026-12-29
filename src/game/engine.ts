@@ -11,6 +11,10 @@ export interface PieceDef {
 }
 
 export type ModeKey = 'standard' | 'expert' | 'master';
+export type ClassicVariant = 'marathon' | 'sprint' | 'blitz';
+
+export const SPRINT_GOAL_LINES = 40;
+export const BLITZ_DURATION_MS = 120_000;
 
 // Hierarchy (locked 2026-12-27, reaffirmed 2026-12-28): Classic and
 // Campaign are the front door. Geo is the subordinate sandbox behind one
@@ -51,6 +55,7 @@ export interface ThreeDRecords {
   highestBlastLevel?: number;
   highestTowerLevel?: number;
   highestGeoChallenge?: number;
+  sprintBestMs?: Partial<Record<ModeKey, number>>;
 }
 
 export const DEFAULT_3D_RECORDS: ThreeDRecords = {
@@ -386,12 +391,33 @@ export interface ActionScoreResult {
   isDifficult: boolean;
   nextCombo: number;
   nextB2b: boolean;
+  perfectClear: boolean;
 }
 
 const TSPIN_FULL_TABLE = [400, 800, 1200, 1600];
 const TSPIN_MINI_TABLE = [100, 200, 400, 800];
 
-/** Unified guideline scoring: base clear / T-Spin + B2B 1.5× + Combo + width multiplier. */
+/** True when every cell on the board is empty (Perfect Clear / All Clear). */
+export function isBoardEmpty(board: Board): boolean {
+  for (let r = 0; r < board.length; r++) {
+    for (let c = 0; c < board[r].length; c++) {
+      if (board[r][c] !== null) return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Adaptive lines required per level as the well widens:
+ * 10 cols -> 10 lines (100 cells), 14 cols -> 8 lines, 20 cols -> 6 lines,
+ * 24+ cols -> 5/4 lines floor so late widened levels keep crisp momentum.
+ */
+export function linesForLevel(cols: number): number {
+  const safeCols = Math.max(COLS, Math.floor(cols) || COLS);
+  return Math.max(4, Math.min(10, Math.round(100 / safeCols)));
+}
+
+/** Unified guideline scoring: base clear / T-Spin + B2B 1.5× + Combo + Perfect Clear + width multiplier. */
 export function scoreForAction(opts: {
   linesCleared: number;
   level: number;
@@ -399,8 +425,9 @@ export function scoreForAction(opts: {
   combo: number;
   b2b: boolean;
   boardCols: number;
+  perfectClear?: boolean;
 }): ActionScoreResult {
-  const { linesCleared, level, tspin, combo, b2b, boardCols } = opts;
+  const { linesCleared, level, tspin, combo, b2b, boardCols, perfectClear = false } = opts;
   const widthMult = Math.max(1, boardCols / COLS);
   const isDifficult = linesCleared >= 4 || (tspin !== 'none' && linesCleared > 0);
   let base = 0;
@@ -427,10 +454,15 @@ export function scoreForAction(opts: {
     }
   }
 
+  const pcBonus = linesCleared > 0 && perfectClear ? 1800 * level : 0;
+  if (pcBonus > 0) {
+    label = label ? `PERFECT ${label}` : 'PERFECT CLEAR!';
+  }
+
   const nextCombo = linesCleared > 0 ? combo + 1 : -1;
   const comboBonus = linesCleared > 0 && nextCombo >= 1 ? 50 * nextCombo * level : 0;
-  const gained = Math.round((base + comboBonus) * widthMult);
-  return { gained, label, isDifficult, nextCombo, nextB2b };
+  const gained = Math.round((base + comboBonus + pcBonus) * widthMult);
+  return { gained, label, isDifficult, nextCombo, nextB2b, perfectClear: pcBonus > 0 };
 }
 
 export const collides = (board: Board, shape: number[][], offsetX: number, offsetY: number): boolean => {

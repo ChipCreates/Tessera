@@ -10,7 +10,9 @@ import {
   type RenderPipeline,
 } from '../core/sceneSetup';
 import { Blocks, createBlockPreviewGeometry } from '../systems/blocks';
+import { addGround, addRectPlinth } from '../systems/plinth';
 import {
+  blockBottomExtent,
   blockTopY,
   hasBlockFallen,
   isBlockSettled,
@@ -67,12 +69,19 @@ export class TowerScene implements GeoScene {
   private dropGuide: THREE.Line;
   private dropReticle: THREE.Mesh;
   private downRaycaster = new THREE.Raycaster();
+  private plinthGroup: THREE.Group;
+  private floorGuide: THREE.LineSegments;
   private heightLine: THREE.Line;
   private targetLine: THREE.Line;
+  private pbLine: THREE.Line | null = null;
   private target: number;
   private best = 0;
   private holdTime = 0;
   private won = false;
+  private endless = false;
+  private rerollsLeft = 1;
+  private nextRerollHeight = 2.0;
+  private sway = 0;
   private fallenCount = 0;
   private over = false;
   private baseHalf: number;
@@ -102,6 +111,7 @@ export class TowerScene implements GeoScene {
     private callbacks: TowerCallbacks,
     private materialPool: MaterialName[] = DEFAULT_POOL,
     private featuredMaterial: MaterialName | null = null,
+    pbHeight = 0,
   ) {
     this.world = world;
     this.target = Math.max(3.0, targetMeters);
@@ -111,7 +121,8 @@ export class TowerScene implements GeoScene {
     const h = Math.max(container.clientHeight, 1);
 
     this.rig = new CameraRig(w / h);
-    this.rig.setDefaults(0.62, 0.36, 15.5, Math.min(this.target * 0.52, 4.2));
+    const baseDist = Math.max(15.5, 11.5 + this.target * 0.85);
+    this.rig.setDefaults(0.62, 0.36, baseDist, Math.min(this.target * 0.52, 6.5));
 
     this.scene.background = new THREE.Color(0x070b14);
     this.scene.fog = new THREE.Fog(0x070b14, 28, 65);
@@ -139,25 +150,28 @@ export class TowerScene implements GeoScene {
     rimCool.position.set(-8, 7, -8);
     this.scene.add(rimWarm, rimCool);
 
-    // Base plinth
+    // Solid stepped stone/wood plinth matching Blast ("Tetris meets Jenga")
     const fullBase = this.baseHalf * 2;
-    const base = new THREE.Mesh(
-      new THREE.BoxGeometry(fullBase, 0.42, fullBase),
-      new THREE.MeshPhysicalMaterial({
-        color: 0x0e1624,
-        roughness: 0.26,
-        metalness: 0.62,
-        clearcoat: 0.5,
-        envMapIntensity: 1.15,
-      }),
-    );
-    base.position.y = -0.21;
-    base.receiveShadow = true;
-    this.scene.add(base);
+    this.plinthGroup = new THREE.Group();
+    this.scene.add(this.plinthGroup);
+    addGround(this.plinthGroup, this.baseHalf + 8);
+    addRectPlinth(this.plinthGroup, fullBase, fullBase);
 
-    const grid = new THREE.GridHelper(fullBase, Math.round(fullBase), 0x38bdf8, 0x223249);
-    grid.position.y = 0.02;
-    this.scene.add(grid);
+    // Subtle floor guide lines on the deck surface for crisp aim readability
+    const guideVerts: number[] = [];
+    const steps = Math.max(4, Math.round(fullBase));
+    for (let i = 0; i <= steps; i++) {
+      const p = -this.baseHalf + (fullBase * i) / steps;
+      guideVerts.push(p, 0.015, -this.baseHalf, p, 0.015, this.baseHalf);
+      guideVerts.push(-this.baseHalf, 0.015, p, this.baseHalf, 0.015, p);
+    }
+    const guideGeo = new THREE.BufferGeometry();
+    guideGeo.setAttribute('position', new THREE.Float32BufferAttribute(guideVerts, 3));
+    this.floorGuide = new THREE.LineSegments(
+      guideGeo,
+      new THREE.LineBasicMaterial({ color: 0xd8b36a, transparent: true, opacity: 0.2, depthWrite: false }),
+    );
+    this.scene.add(this.floorGuide);
 
     world.createCollider(
       RAPIER.ColliderDesc.cuboid(this.baseHalf, 0.21, this.baseHalf)
@@ -191,6 +205,16 @@ export class TowerScene implements GeoScene {
     );
     this.targetLine.position.y = this.target;
     this.scene.add(this.heightLine, this.targetLine);
+
+    // Subtle golden Personal Best ring so players chase their own previous peak
+    if (pbHeight > 0.5) {
+      this.pbLine = new THREE.Line(
+        ringGeo(this.baseHalf + 0.72),
+        new THREE.LineBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.42 }),
+      );
+      this.pbLine.position.y = pbHeight;
+      this.scene.add(this.pbLine);
+    }
 
     // Ghost preview mesh (updates geometry when selected piece changes)
     this.ghost = new THREE.Mesh(
@@ -248,6 +272,7 @@ export class TowerScene implements GeoScene {
     callbacks: TowerCallbacks,
     materialPool: MaterialName[] = DEFAULT_POOL,
     featuredMaterial: MaterialName | null = null,
+    pbHeight = 0,
   ): Promise<TowerScene> {
     await RAPIER.init();
     return new TowerScene(
@@ -258,7 +283,23 @@ export class TowerScene implements GeoScene {
       callbacks,
       materialPool,
       featuredMaterial,
+      pbHeight,
     );
+  }
+
+  private pickHeightAwareMaterial(): MaterialName {
+    const pool = this.materialPool;
+    if (pool.length <= 1) return pool[0] ?? 'solid';
+    const progress = this.best / Math.max(1, this.target);
+    const heavy = pool.filter((m) => m === 'steel' || m === 'stone');
+    const light = pool.filter((m) => m === 'wood' || m === 'rubber' || m === 'energy');
+    if (progress < 0.4 && heavy.length > 0 && Math.random() < 0.55) {
+      return heavy[Math.floor(Math.random() * heavy.length)];
+    }
+    if (progress >= 0.6 && light.length > 0 && Math.random() < 0.55) {
+      return light[Math.floor(Math.random() * light.length)];
+    }
+    return pool[Math.floor(Math.random() * pool.length)];
   }
 
   private dealTray(): void {
@@ -267,10 +308,28 @@ export class TowerScene implements GeoScene {
       // Newly introduced material is guaranteed in the first tray.
       material: (i === 0 && this.featuredMaterial)
         ? this.featuredMaterial
-        : this.materialPool[Math.floor(Math.random() * this.materialPool.length)],
+        : this.pickHeightAwareMaterial(),
     }));
     this.featuredMaterial = null;
     this.selected = 0;
+  }
+
+  public rerollTray(): void {
+    if ((this.won && !this.endless) || this.over || this.rerollsLeft <= 0) return;
+    this.rerollsLeft -= 1;
+    this.dealTray();
+    this.syncGhostShape();
+    SFX.uiClick();
+    this.emitSnapshot(this.towerHeight(), true);
+  }
+
+  public continueEndless(): void {
+    if (!this.won || this.over) return;
+    this.endless = true;
+    this.won = false;
+    this.rerollsLeft = Math.min(3, this.rerollsLeft + 1);
+    SFX.uiClick();
+    this.emitSnapshot(this.towerHeight(), true);
   }
 
   private syncGhostShape(): void {
@@ -314,15 +373,36 @@ export class TowerScene implements GeoScene {
     this.emitSnapshot(this.towerHeight(), true);
   }
 
+  private surfaceYAt(x: number, z: number, ceilingY: number): number {
+    if (this.blocks.list.length === 0) return 0;
+    this.downRaycaster.set(
+      new THREE.Vector3(x, ceilingY, z),
+      new THREE.Vector3(0, -1, 0),
+    );
+    const hits = this.downRaycaster.intersectObjects(
+      this.blocks.list.map((b) => b.mesh),
+      false,
+    );
+    return hits.length > 0 && hits[0].point.y > 0 ? hits[0].point.y : 0;
+  }
+
+  private dropHeightFor(piece: TowerTrayPiece | undefined, surfaceY: number): number {
+    const bottomExt = piece
+      ? blockBottomExtent(piece.shape, this.pieceQuat, 1.0)
+      : 0.5;
+    return surfaceY + bottomExt + 1.05;
+  }
+
   public dropPiece(): void {
     if (this.won || this.over) return;
     const piece = this.tray[this.selected];
     if (!piece) return;
     const { settledHeight, spawnTopHeight } = this.towerMetrics();
-    const dropBase = Math.max(spawnTopHeight, 0.8);
+    const surfaceY = this.surfaceYAt(this.hover.x, this.hover.z, Math.max(spawnTopHeight, 2.0) + 4.0);
+    const dropY = this.dropHeightFor(piece, surfaceY);
     const spawned = this.blocks.spawn(
       piece.shape,
-      new THREE.Vector3(this.hover.x, dropBase + 2.1, this.hover.z),
+      new THREE.Vector3(this.hover.x, dropY, this.hover.z),
       piece.material,
       1.0,
       true,
@@ -490,6 +570,9 @@ export class TowerScene implements GeoScene {
       fallen: this.fallenCount,
       maxFallen: MAX_FALLEN_BLOCKS,
       over: this.over,
+      sway: this.sway,
+      rerollsLeft: this.rerollsLeft,
+      endless: this.endless,
     });
   }
 
@@ -729,35 +812,42 @@ export class TowerScene implements GeoScene {
         }
       }
 
+      // Compute live tower sway (0..1) from active settled/settling blocks
+      let maxMotion = 0;
+      for (const b of this.blocks.list) {
+        const spawnedAt = (b.mesh.userData.spawnedAt as number | undefined) ?? 0;
+        if (this.simTime - spawnedAt < 0.6) continue;
+        const lv = b.body.linvel();
+        const av = b.body.angvel();
+        const speed = Math.hypot(lv.x, lv.y, lv.z) + Math.hypot(av.x, av.y, av.z) * 0.4;
+        if (speed > maxMotion) maxMotion = speed;
+      }
+      this.sway = THREE.MathUtils.damp(this.sway, Math.min(1, maxMotion / 0.8), 6, dt);
+
       const { settledHeight: height, spawnTopHeight } = this.towerMetrics();
       if (height > this.best + 0.05) {
         this.best = height;
+        if (this.best >= this.nextRerollHeight) {
+          this.nextRerollHeight += 2.0;
+          this.rerollsLeft = Math.min(3, this.rerollsLeft + 1);
+        }
         this.callbacks.onBestHeight?.(height);
       }
 
       this.heightLine.position.y = height;
-      const ghostY = Math.max(spawnTopHeight, 0.8) + 2.1;
-      const showAim = !this.won && !this.over;
+      // Surface-projected reticle: raycast straight down to top block or plinth
+      const reticleY = this.surfaceYAt(
+        this.hover.x,
+        this.hover.z,
+        Math.max(spawnTopHeight, 2.0) + 4.0,
+      );
+      const ghostY = this.dropHeightFor(this.tray[this.selected], reticleY);
+      const showAim = (!this.won || this.endless) && !this.over;
       this.ghost.visible = showAim;
       this.dropGuide.visible = showAim;
       this.dropReticle.visible = showAim;
       this.ghost.position.set(this.hover.x, ghostY, this.hover.z);
 
-      // Surface-projected reticle: raycast straight down to top block or plinth
-      let reticleY = 0;
-      if (this.blocks.list.length > 0) {
-        this.downRaycaster.set(
-          new THREE.Vector3(this.hover.x, ghostY, this.hover.z),
-          new THREE.Vector3(0, -1, 0),
-        );
-        const hits = this.downRaycaster.intersectObjects(
-          this.blocks.list.map((b) => b.mesh),
-          false,
-        );
-        if (hits.length > 0 && hits[0].point.y > 0) {
-          reticleY = hits[0].point.y;
-        }
-      }
       this.dropReticle.position.set(this.hover.x, reticleY + 0.025, this.hover.z);
       const pulse = 1 + 0.08 * Math.sin(this.simTime * 5);
       this.dropReticle.scale.set(pulse, 1, pulse);
@@ -771,7 +861,7 @@ export class TowerScene implements GeoScene {
       const desiredTargetY = Math.max(2.0, Math.min(height * 0.65 + 1.0, this.target + 1.5));
       this.rig.target.y = THREE.MathUtils.damp(this.rig.target.y, desiredTargetY, 4, dt);
 
-      if (!this.won && !this.over && height >= this.target) {
+      if (!this.won && !this.endless && !this.over && height >= this.target) {
         this.holdTime += dt;
         if (this.holdTime >= 2.0) {
           this.won = true;
@@ -806,6 +896,31 @@ export class TowerScene implements GeoScene {
     this.abort.abort();
     this.resizeObserver.disconnect();
     this.blocks.clear();
+    this.scene.remove(this.plinthGroup);
+    this.plinthGroup.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      mesh.geometry?.dispose();
+      const mat = mesh.material as THREE.Material | THREE.Material[] | undefined;
+      const mats = Array.isArray(mat) ? mat : mat ? [mat] : [];
+      for (const m of mats) {
+        const std = m as THREE.MeshStandardMaterial;
+        std.map?.dispose();
+        std.normalMap?.dispose();
+        std.bumpMap?.dispose();
+        std.roughnessMap?.dispose();
+        m.dispose();
+      }
+    });
+    this.floorGuide.geometry.dispose();
+    (this.floorGuide.material as THREE.Material).dispose();
+    this.heightLine.geometry.dispose();
+    (this.heightLine.material as THREE.Material).dispose();
+    this.targetLine.geometry.dispose();
+    (this.targetLine.material as THREE.Material).dispose();
+    if (this.pbLine) {
+      this.pbLine.geometry.dispose();
+      (this.pbLine.material as THREE.Material).dispose();
+    }
     this.ghost.geometry.dispose();
     (this.ghost.material as THREE.Material).dispose();
     this.dropGuide.geometry.dispose();

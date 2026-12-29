@@ -30,9 +30,11 @@ interface CampaignViewProps {
   ghostMode: GhostMode;
   onCycleGhostMode: () => void;
   bindings?: BindingMap;
+  dasMs?: number;
+  arrMs?: number;
+  showTouchPad?: boolean;
+  onShowTouchPadChange?: (show: boolean) => void;
 }
-
-const PREVIEW_STAGES = [1, 2, 3, 4, 5, 6];
 
 export const CampaignView: React.FC<CampaignViewProps> = ({
   highestUnlocked,
@@ -45,6 +47,10 @@ export const CampaignView: React.FC<CampaignViewProps> = ({
   ghostMode,
   onCycleGhostMode,
   bindings = defaultBindings(),
+  dasMs = 140,
+  arrMs = 35,
+  showTouchPad,
+  onShowTouchPadChange,
 }) => {
   const [currentStageNum, setCurrentStageNum] = useState<number>(Math.max(1, highestUnlocked));
   const [showBriefing, setShowBriefing] = useState<boolean>(true);
@@ -71,12 +77,14 @@ export const CampaignView: React.FC<CampaignViewProps> = ({
   }, [showBriefing, bindings]);
 
   const advanceToStage = useCallback(
-    (nextStage: number) => {
+    (nextStage: number, earned = true) => {
       setJustCompleted(null);
       setCurrentStageNum(nextStage);
       onUnlockStage(nextStage);
-      if (nextStage >= 4) onUnlockAchievement('dimension_shift');
-      if (nextStage >= 6) onUnlockAchievement('harbor_architect');
+      if (earned) {
+        if (nextStage >= 4) onUnlockAchievement('dimension_shift');
+        if (nextStage >= 6) onUnlockAchievement('harbor_architect');
+      }
       setShowBriefing(true);
     },
     [onUnlockStage, onUnlockAchievement],
@@ -127,7 +135,10 @@ export const CampaignView: React.FC<CampaignViewProps> = ({
       <div className="shrink-0 border-b border-slate-800/80 bg-[#0b101c] px-3 sm:px-6 py-2">
         <div className="max-w-6xl mx-auto flex items-center justify-between gap-4 overflow-x-auto">
           <div className="flex items-center gap-1.5 shrink-0">
-            {PREVIEW_STAGES.map((num) => {
+            {Array.from(
+              { length: Math.max(6, highestUnlocked, currentStageNum) },
+              (_, i) => i + 1,
+            ).map((num) => {
               const info = getCampaignStage(num);
               const isCurrent = num === currentStageNum;
               const isUnlocked = num <= Math.max(highestUnlocked, currentStageNum);
@@ -168,17 +179,12 @@ export const CampaignView: React.FC<CampaignViewProps> = ({
                 </button>
               );
             })}
-            {currentStageNum > 6 && (
-              <span className="px-2.5 py-1 rounded-lg text-xs font-medium bg-amber-400/18 text-amber-300 border border-amber-400/50 font-mono-num whitespace-nowrap">
-                Stage {currentStageNum} · {stage.kind === 'blast' ? 'Blast 3D' : 'Tower 3D'}
-              </span>
-            )}
           </div>
 
           {currentStageNum < 4 && (
             <button
               type="button"
-              onClick={() => advanceToStage(4)}
+              onClick={() => advanceToStage(4, false)}
               className="text-xs text-sky-400 hover:text-sky-300 font-medium whitespace-nowrap shrink-0 flex items-center gap-1"
             >
               <span>Skip to 3D Blast</span>
@@ -239,6 +245,10 @@ export const CampaignView: React.FC<CampaignViewProps> = ({
               ghostMode={ghostMode}
               onCycleGhostMode={onCycleGhostMode}
               bindings={bindings}
+              dasMs={dasMs}
+              arrMs={arrMs}
+              showTouchPad={showTouchPad}
+              onShowTouchPadChange={onShowTouchPadChange}
               campaign={{
                 stage: stage.stage,
                 title: stage.title,

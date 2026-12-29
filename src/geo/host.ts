@@ -50,6 +50,11 @@ export interface BlastSnapshot {
   xray?: boolean;
   buriedHoles?: number;
   nearCompleteLayer?: string;
+  keystones?: number;
+  keystoneActive?: boolean;
+  holdItem?: BlastTrayItem | null;
+  canHold?: boolean;
+  lastBonus?: string | null;
 }
 
 export interface TowerTrayItem {
@@ -70,6 +75,9 @@ export interface TowerSnapshot {
   fallen: number;
   maxFallen: number;
   over: boolean;
+  sway?: number; // 0..1 live stability readout
+  rerollsLeft?: number;
+  endless?: boolean;
 }
 
 export interface PlaygroundSnapshot {

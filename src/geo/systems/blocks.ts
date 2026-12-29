@@ -183,7 +183,7 @@ function buildBlockGeometryAndColliders(
     geo = lGeometry(s);
     descs.push(
       RAPIER.ColliderDesc.cuboid(0.9 * s, 0.3 * s, 0.45 * s).setTranslation(0, -0.6 * s, 0),
-      RAPIER.ColliderDesc.cuboid(0.3 * s, 0.9 * s, 0.45 * s).setTranslation(-0.6 * s, 0, 0),
+      RAPIER.ColliderDesc.cuboid(0.3 * s, 0.6 * s, 0.45 * s).setTranslation(-0.6 * s, 0.3 * s, 0),
     );
   } else {
     geo = new THREE.BoxGeometry(s, s, s);
@@ -221,8 +221,9 @@ function wedgeGeometry(s: number): THREE.BufferGeometry {
 function lGeometry(s: number): THREE.BufferGeometry {
   const foot = new THREE.BoxGeometry(1.8 * s, 0.6 * s, 0.9 * s);
   foot.translate(0, -0.6 * s, 0);
-  const leg = new THREE.BoxGeometry(0.6 * s, 1.8 * s, 0.9 * s);
-  leg.translate(-0.6 * s, 0, 0);
+  // Leg sits flush atop the foot (y = -0.3s..+0.9s) so foot & leg never overlap or Z-fight
+  const leg = new THREE.BoxGeometry(0.6 * s, 1.2 * s, 0.9 * s);
+  leg.translate(-0.6 * s, 0.3 * s, 0);
   return mergeGeometries([foot, leg]);
 }
 

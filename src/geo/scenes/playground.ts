@@ -11,7 +11,7 @@ import {
 } from '../core/sceneSetup';
 import { ARENA_HALF, buildArena } from '../systems/arena';
 import { Blocks } from '../systems/blocks';
-import { blockTopY, isBlockSettled } from '../gameplay/towerMath';
+import { blockTopY, detectBridgeSpan, isBlockSettled, type QuatLike } from '../gameplay/towerMath';
 import { SFX } from '../../game/sound';
 import { actionForKey, getLiveBindings } from '../../game/bindings';
 
@@ -43,6 +43,7 @@ export class PlaygroundScene implements GeoScene {
   private scene = new THREE.Scene();
   private rig: CameraRig;
   private world: RAPIER.World;
+  private arenaGroup: THREE.Group;
   private blocks: Blocks;
   private sun: THREE.DirectionalLight;
   private hemi: THREE.HemisphereLight;
@@ -108,7 +109,7 @@ export class PlaygroundScene implements GeoScene {
     accentCool.position.set(-10, 7, -8);
     this.scene.add(accentWarm, accentCool);
 
-    buildArena(this.scene, this.world);
+    this.arenaGroup = buildArena(this.scene, this.world);
     this.blocks = new Blocks(this.scene, this.world, this.materialPool);
 
     // Seed an inviting mixed stack on entry
@@ -229,13 +230,15 @@ export class PlaygroundScene implements GeoScene {
       y: number;
       z: number;
       top: number;
+      q: QuatLike;
     }> = [];
 
     for (const b of list) {
       distinctMats.add(b.material);
       const p = b.body.translation();
+      const q = b.body.rotation();
       if (isBlockSettled(b.body.linvel(), b.body.angvel(), 1.0)) {
-        const top = blockTopY(b.kind, p.y, b.body.rotation());
+        const top = blockTopY(b.kind, p.y, q);
         settledHeight = Math.max(settledHeight, top);
         settledBlocks.push({
           kind: b.kind,
@@ -244,6 +247,7 @@ export class PlaygroundScene implements GeoScene {
           y: p.y,
           z: p.z,
           top,
+          q,
         });
       }
     }
@@ -260,26 +264,8 @@ export class PlaygroundScene implements GeoScene {
       if (col.size > maxColumnMaterials) maxColumnMaterials = col.size;
     }
 
-    // Bridge detection: a settled plank elevated >= 1.0m supported by blocks on left & right
-    let bridgeDetected = false;
-    for (const b of settledBlocks) {
-      if (b.kind !== 'plank' || b.y < 1.0) continue;
-      let supportLeft = false;
-      let supportRight = false;
-      for (const s of settledBlocks) {
-        if (s === b || s.y >= b.y - 0.15) continue;
-        const dz = Math.abs(s.z - b.z);
-        const dx = s.x - b.x;
-        if (dz <= 1.1 && Math.abs(s.top - (b.y - 0.14)) <= 0.45) {
-          if (dx <= -0.25 && dx >= -1.6) supportLeft = true;
-          if (dx >= 0.25 && dx <= 1.6) supportRight = true;
-        }
-      }
-      if (supportLeft && supportRight) {
-        bridgeDetected = true;
-        break;
-      }
-    }
+    // Bridge detection: orientation-agnostic settled plank at y >= 1.0m supported at both ends
+    const bridgeDetected = detectBridgeSpan(settledBlocks);
 
     this.callbacks.onSnapshot({
       bodies: this.blocks.count,
@@ -481,6 +467,20 @@ export class PlaygroundScene implements GeoScene {
     this.abort.abort();
     this.resizeObserver.disconnect();
     this.blocks.clear();
+    const disposedMats = new Set<THREE.Material>();
+    this.scene.remove(this.arenaGroup);
+    this.arenaGroup.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      mesh.geometry?.dispose();
+      const mat = mesh.material as THREE.Material | THREE.Material[] | undefined;
+      const mats = Array.isArray(mat) ? mat : mat ? [mat] : [];
+      for (const m of mats) {
+        if (!disposedMats.has(m)) {
+          disposedMats.add(m);
+          m.dispose();
+        }
+      }
+    });
     this.pipeline.dispose();
     this.world.free();
   }

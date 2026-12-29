@@ -4,7 +4,8 @@ import RAPIER from '@dimforge/rapier3d-compat';
 export const ARENA_HALF = 8;
 
 /** Builds the Geo Sandbox arena floor, recessed grid, and containment rim. */
-export function buildArena(scene: THREE.Scene, world: RAPIER.World): void {
+export function buildArena(scene: THREE.Scene, world: RAPIER.World): THREE.Group {
+  const group = new THREE.Group();
   const ground = new THREE.Mesh(
     new THREE.PlaneGeometry(ARENA_HALF * 2, ARENA_HALF * 2),
     new THREE.MeshStandardMaterial({
@@ -16,11 +17,11 @@ export function buildArena(scene: THREE.Scene, world: RAPIER.World): void {
   ground.name = 'ground';
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
-  scene.add(ground);
+  group.add(ground);
 
   const grid = new THREE.GridHelper(ARENA_HALF * 2, ARENA_HALF * 2, 0x3b516e, 0x243448);
   grid.position.y = 0.02;
-  scene.add(grid);
+  group.add(grid);
 
   world.createCollider(
     RAPIER.ColliderDesc.cuboid(ARENA_HALF, 0.5, ARENA_HALF)
@@ -46,9 +47,11 @@ export function buildArena(scene: THREE.Scene, world: RAPIER.World): void {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallMat);
     m.position.set(x, h / 2 - 0.02, z);
     m.receiveShadow = true;
-    scene.add(m);
+    group.add(m);
     world.createCollider(
       RAPIER.ColliderDesc.cuboid(w / 2, h / 2, d / 2).setTranslation(x, h / 2, z),
     );
   }
+  scene.add(group);
+  return group;
 }

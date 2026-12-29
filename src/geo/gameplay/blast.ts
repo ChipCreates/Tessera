@@ -32,6 +32,7 @@ import {
   computeDropHeight,
   normalizeCells,
   rotateCellsAround,
+  scoreBlastClear,
   shapeKeyCells,
   type TipAxis,
 } from './blastEngine';
@@ -157,10 +158,18 @@ export class BlastScene implements GeoScene {
     opacity: 0.22,
     depthWrite: false,
   });
+  private shockwaves: Array<{ mesh: THREE.Mesh; age: number; maxAge: number }> = [];
+  private shockwaveGeo = new THREE.RingGeometry(0.4, 0.72, 48);
   private hover: { x: number; z: number } | null = { x: 3, z: 3 };
   private debris: FallingDebris[] = [];
   private score = 0;
   private planes = 0;
+  private keystones = 0;
+  private keystoneActive = false;
+  private holdItem: TrayPiece | null = null;
+  private canHold = true;
+  private lastBonus: string | null = null;
+  private lastBonusUntil = 0;
   private over = false;
   private won = false;
   private goalPlanes: number;
@@ -260,6 +269,7 @@ export class BlastScene implements GeoScene {
     this.scene.add(this.instancedGroup);
     this.scene.add(this.ghost);
     this.scene.add(this.missingMarkers);
+    this.shockwaveGeo.rotateX(-Math.PI / 2);
     this.dealTray();
     this.updateGhost();
     this.emitSnapshot();
@@ -342,7 +352,7 @@ export class BlastScene implements GeoScene {
     }
     // A shrink can complete a plane (96→64 capacity): blast it properly.
     const cleared = this.clearFullPlanes();
-    if (cleared > 0) this.applyPlaneClears(cleared);
+    if (cleared.count > 0) this.applyPlaneClears(cleared.count, cleared.materials);
     this.refreshTrayMeshes();
     this.checkGameOver();
     this.emitSnapshot();
@@ -363,25 +373,29 @@ export class BlastScene implements GeoScene {
     return side * side;
   }
 
+  private disposeFrameGroup(): void {
+    if (!this.frameGroup) return;
+    this.scene.remove(this.frameGroup);
+    this.frameGroup.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      mesh.geometry?.dispose();
+      const mat = mesh.material as THREE.Material | THREE.Material[] | undefined;
+      const mats = Array.isArray(mat) ? mat : mat ? [mat] : [];
+      for (const m of mats) {
+        const std = m as THREE.MeshStandardMaterial;
+        std.map?.dispose();
+        std.normalMap?.dispose();
+        std.bumpMap?.dispose();
+        std.roughnessMap?.dispose();
+        m.dispose();
+      }
+    });
+    this.frameGroup = null;
+  }
+
   private buildVolumeFrame(): void {
     // Rebuilt on orientation flips: dispose the old frame first.
-    if (this.frameGroup) {
-      this.scene.remove(this.frameGroup);
-      this.frameGroup.traverse((obj) => {
-        const mesh = obj as THREE.Mesh;
-        mesh.geometry?.dispose();
-        const mat = mesh.material as THREE.Material | THREE.Material[] | undefined;
-        const mats = Array.isArray(mat) ? mat : mat ? [mat] : [];
-        for (const m of mats) {
-          const std = m as THREE.MeshStandardMaterial;
-          std.map?.dispose();
-          std.normalMap?.dispose();
-          std.bumpMap?.dispose();
-          std.roughnessMap?.dispose();
-          m.dispose();
-        }
-      });
-    }
+    this.disposeFrameGroup();
     this.frameGroup = new THREE.Group();
     this.scene.add(this.frameGroup);
 
@@ -487,8 +501,19 @@ export class BlastScene implements GeoScene {
     return pool[0];
   }
 
+  private disposeTrayPieceMat(piece: TrayPiece): void {
+    const owned = piece.group.userData.ownedMat as THREE.Material | undefined;
+    if (owned) {
+      owned.dispose();
+      piece.group.userData.ownedMat = undefined;
+    }
+  }
+
   private dealTray(): void {
-    for (const t of this.tray) this.scene.remove(t.group);
+    for (const t of this.tray) {
+      this.disposeTrayPieceMat(t);
+      this.scene.remove(t.group);
+    }
     this.tray = [];
 
     for (let i = 0; i < 3; i++) {
@@ -533,10 +558,12 @@ export class BlastScene implements GeoScene {
   }
 
   private buildPieceMesh(piece: TrayPiece, scale: number): void {
+    this.disposeTrayPieceMat(piece);
     while (piece.group.children.length > 0) {
       piece.group.remove(piece.group.children[0]);
     }
     const mat = this.makeMaterial(piece.material, piece.hue);
+    if (piece.material === 'energy') piece.group.userData.ownedMat = mat;
     const maxX = Math.max(...piece.cells.map((c) => c[0]));
     const maxY = Math.max(...piece.cells.map((c) => c[1]));
     const maxZ = Math.max(...piece.cells.map((c) => c[2]));
@@ -564,7 +591,19 @@ export class BlastScene implements GeoScene {
     this.updateGhost();
   }
 
-  private dropHeight(cells: Cell[], gx: number, gz: number): number | null {
+  private isPhasePiece(): boolean {
+    if (this.keystoneActive) return true;
+    const p = this.tray[this.selected];
+    return !!p && !p.used && p.material === 'energy';
+  }
+
+  private activeCells(): Cell[] {
+    if (this.keystoneActive) return [[0, 0, 0]];
+    const p = this.tray[this.selected];
+    return p ? p.cells : [[0, 0, 0]];
+  }
+
+  private dropHeight(cells: Cell[], gx: number, gz: number, phaseThrough = false): number | null {
     return computeDropHeight(
       this.grid,
       this.W,
@@ -574,14 +613,15 @@ export class BlastScene implements GeoScene {
       gx,
       gz,
       (x, y, z) => this.isPyramidTierCell(x, y, z),
+      phaseThrough,
     );
   }
 
-  private canFitAnywhere(cells: Cell[]): boolean {
+  private canFitAnywhere(cells: Cell[], phaseThrough = false): boolean {
     for (const orient of allOrientations(cells)) {
       for (let x = 0; x < this.W; x++) {
         for (let z = 0; z < this.D; z++) {
-          if (this.dropHeight(orient, x, z) !== null) return true;
+          if (this.dropHeight(orient, x, z, phaseThrough) !== null) return true;
         }
       }
     }
@@ -591,10 +631,56 @@ export class BlastScene implements GeoScene {
   private checkGameOver(): void {
     // Re-evaluated in both directions: expanding 8→12 on rotation can
     // un-end a game that no longer fits nowhere; shrinking can end one.
-    const anyFits = this.tray.some((p) => !p.used && this.canFitAnywhere(p.cells));
+    const anyFits =
+      (this.keystones > 0 && this.canFitAnywhere([[0, 0, 0]], true)) ||
+      this.tray.some((p) => !p.used && this.canFitAnywhere(p.cells, p.material === 'energy'));
     const wasOver = this.over;
     this.over = !anyFits && !this.won;
     if (this.over && !wasOver) SFX.gameover();
+  }
+
+  public toggleKeystone(): void {
+    if (this.over || this.won || this.keystones <= 0) return;
+    this.keystoneActive = !this.keystoneActive;
+    SFX.uiClick();
+    this.updateGhost();
+    this.emitSnapshot();
+  }
+
+  public holdCurrent(): void {
+    if (this.over || this.won || !this.canHold || this.keystoneActive) return;
+    const active = this.tray[this.selected];
+    if (!active || active.used) return;
+    SFX.hold();
+    this.canHold = false;
+    if (!this.holdItem) {
+      this.holdItem = active;
+      this.scene.remove(active.group);
+      // Replace slot with a fresh piece so the player still has 3 options
+      const spec = this.pickWeightedPiece();
+      const cells: Cell[] = spec.cells.map((c) => [...c] as Cell);
+      normalize(cells);
+      const material = this.materialPool[Math.floor(Math.random() * this.materialPool.length)];
+      const hue = material === 'solid'
+        ? SOLID_PALETTE[Math.floor(Math.random() * SOLID_PALETTE.length)]
+        : NEON[Math.floor(Math.random() * NEON.length)];
+      const group = new THREE.Group();
+      const fresh: TrayPiece = { name: spec.name, label: spec.label, cells, material, hue, group, used: false };
+      this.buildPieceMesh(fresh, 0.56);
+      this.scene.add(group);
+      this.tray[this.selected] = fresh;
+    } else {
+      const prevHold = this.holdItem;
+      this.holdItem = active;
+      this.scene.remove(active.group);
+      prevHold.used = false;
+      this.buildPieceMesh(prevHold, 0.56);
+      this.scene.add(prevHold.group);
+      this.tray[this.selected] = prevHold;
+    }
+    this.hover = this.centerHover(this.tray[this.selected]);
+    this.refreshTrayMeshes();
+    this.emitSnapshot();
   }
 
   private updateGhost(): void {
@@ -607,24 +693,28 @@ export class BlastScene implements GeoScene {
       this.ghost.userData.sharedMat = undefined;
     }
     const piece = this.tray[this.selected];
-    if (!piece || piece.used || !this.hover || this.over || this.won) return;
+    if ((!piece || piece.used) && !this.keystoneActive) return;
+    if (!this.hover || this.over || this.won) return;
 
-    const landY = this.dropHeight(piece.cells, this.hover.x, this.hover.z);
+    const cells = this.activeCells();
+    const phasing = this.isPhasePiece();
+    const landY = this.dropHeight(cells, this.hover.x, this.hover.z, phasing);
     const valid = landY !== null;
     const baseY = landY ?? 0;
 
     // Share one material across all cells of the ghost (zero per-cell cloning churn)
+    const ghostColor = !valid ? 0xf43f5e : phasing ? 0x22d3ee : 0x38bdf8;
     const ghostMat = new THREE.MeshStandardMaterial({
-      color: valid ? 0x38bdf8 : 0xf43f5e,
-      emissive: valid ? 0x38bdf8 : 0xf43f5e,
-      emissiveIntensity: 0.6,
+      color: ghostColor,
+      emissive: ghostColor,
+      emissiveIntensity: phasing ? 0.85 : 0.6,
       transparent: true,
-      opacity: valid ? 0.44 : 0.3,
+      opacity: valid ? (phasing ? 0.55 : 0.44) : 0.3,
       depthWrite: false,
     });
     this.ghost.userData.sharedMat = ghostMat;
 
-    for (const [cx, cy, cz] of piece.cells) {
+    for (const [cx, cy, cz] of cells) {
       const tx = this.hover.x + cx;
       const tz = this.hover.z + cz;
       const ty = baseY + cy;
@@ -761,7 +851,9 @@ export class BlastScene implements GeoScene {
       b.mesh.visible = false;
     }
 
-    const maxCap = Math.max(256, this.maxLayers * this.W * this.D);
+    // Always allocate for max landscape footprint (12×8) so rotating
+    // portrait -> landscape mid-game can never overflow an InstancedMesh bucket.
+    const maxCap = Math.max(256, this.maxLayers * 12 * 8);
     for (const [bKey, entry] of lists.entries()) {
       let bucket = this.instancedBuckets.get(bKey);
       if (!bucket) {
@@ -980,11 +1072,57 @@ export class BlastScene implements GeoScene {
     this.emitSnapshot();
   }
 
+  private setBonus(text: string): void {
+    this.lastBonus = text;
+    this.lastBonusUntil = performance.now() + 2600;
+  }
+
+  private spawnShockwave(layerY: number, color = 0x38bdf8): void {
+    const mat = new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity: 0.9,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const mesh = new THREE.Mesh(this.shockwaveGeo, mat);
+    mesh.position.set(0, layerY + 0.5, 0);
+    this.scene.add(mesh);
+    this.shockwaves.push({ mesh, age: 0, maxAge: 0.65 });
+  }
+
   private place(): void {
-    if (this.over || this.won) return;
+    if (this.over || this.won || !this.hover) return;
+
+    if (this.keystoneActive && this.keystones > 0) {
+      const landY = this.dropHeight([[0, 0, 0]], this.hover.x, this.hover.z, true);
+      if (landY === null) return;
+      this.keystones -= 1;
+      this.keystoneActive = false;
+      const targetY = landY + 0.5;
+      this.grid[landY][this.hover.x][this.hover.z] = {
+        material: 'energy',
+        hue: 0x00ffa3,
+        y: targetY + 1.8,
+        targetY,
+        key: `energy:${0x00ffa3}`,
+      };
+      this.instancesDirty = true;
+      this.score += 50;
+      SFX.materialImpact('energy');
+      this.setBonus('KEYSTONE PLACED');
+      const cleared = this.clearFullPlanes();
+      if (cleared.count > 0) this.applyPlaneClears(cleared.count, cleared.materials);
+      this.refreshTrayMeshes();
+      this.checkGameOver();
+      this.emitSnapshot();
+      return;
+    }
+
     const piece = this.tray[this.selected];
-    if (!piece || piece.used || !this.hover) return;
-    const landY = this.dropHeight(piece.cells, this.hover.x, this.hover.z);
+    if (!piece || piece.used) return;
+    const phasing = piece.material === 'energy';
+    const landY = this.dropHeight(piece.cells, this.hover.x, this.hover.z, phasing);
     if (landY === null) return;
 
     const key = piece.material === 'solid' || piece.material === 'energy'
@@ -1004,13 +1142,14 @@ export class BlastScene implements GeoScene {
       };
     }
     this.instancesDirty = true;
+    this.canHold = true;
 
     piece.used = true;
     this.score += piece.cells.length * 10;
     SFX.materialImpact(piece.material);
 
     const cleared = this.clearFullPlanes();
-    if (cleared > 0) this.applyPlaneClears(cleared);
+    if (cleared.count > 0) this.applyPlaneClears(cleared.count, cleared.materials);
 
     if (this.tray.every((p) => p.used)) {
       this.dealTray();
@@ -1024,9 +1163,18 @@ export class BlastScene implements GeoScene {
     this.emitSnapshot();
   }
 
-  private applyPlaneClears(cleared: number): void {
+  private applyPlaneClears(cleared: number, clearedMaterials: string[] = []): void {
     this.planes += cleared;
-    this.score += cleared * (this.W * this.D * 10) * cleared;
+    const bonus = scoreBlastClear(this.W * this.D, cleared, clearedMaterials);
+    this.score += bonus.gained;
+    this.keystones = Math.min(2, this.keystones + cleared);
+    const notes: string[] = [];
+    if (bonus.monolith && bonus.dominantMaterial) {
+      notes.push(`MONOLITH ${MATERIAL_META[bonus.dominantMaterial as MaterialName]?.label ?? ''} 2×`.trim());
+    }
+    if (bonus.heavyBonus > 0) notes.push(`HEAVY +${bonus.heavyBonus}`);
+    notes.push('+KEYSTONE');
+    this.setBonus(notes.join(' · '));
     SFX.blastPlane(cleared);
     this.callbacks.onPlaneBlast?.(cleared, this.score);
     if (this.planes >= this.goalPlanes && !this.won) {
@@ -1037,7 +1185,7 @@ export class BlastScene implements GeoScene {
     }
   }
 
-  private clearFullPlanes(): number {
+  private clearFullPlanes(): { count: number; materials: string[] } {
     const fullYs: number[] = [];
     for (let y = 0; y < this.maxLayers; y++) {
       let count = 0;
@@ -1048,14 +1196,17 @@ export class BlastScene implements GeoScene {
       }
       if (count === this.layerCapacity(y)) fullYs.push(y);
     }
-    if (fullYs.length === 0) return 0;
+    if (fullYs.length === 0) return { count: 0, materials: [] };
 
-    // Launch cleared cubes outward with Rapier physics debris
+    const materials: string[] = [];
+    // Launch cleared cubes outward with Rapier physics debris + shockwave ring
     for (const y of fullYs) {
+      this.spawnShockwave(y, 0x38bdf8);
       for (let x = 0; x < this.W; x++) {
         for (let z = 0; z < this.D; z++) {
           const v = this.grid[y][x][z];
           if (!v) continue;
+          materials.push(v.material);
           this.grid[y][x][z] = null;
           const ownsMaterial = v.material === 'energy';
           const mat = this.makeMaterial(v.material, v.hue);
@@ -1096,7 +1247,7 @@ export class BlastScene implements GeoScene {
       }
     }
     this.instancesDirty = true;
-    return fullYs.length;
+    return { count: fullYs.length, materials };
   }
 
   private emitSnapshot(): void {
@@ -1154,6 +1305,25 @@ export class BlastScene implements GeoScene {
       xray: this.xray,
       buriedHoles,
       nearCompleteLayer,
+      keystones: this.keystones,
+      keystoneActive: this.keystoneActive,
+      canHold: this.canHold,
+      lastBonus: performance.now() < this.lastBonusUntil ? this.lastBonus : null,
+      holdItem: this.holdItem
+        ? {
+            name: this.holdItem.name,
+            label: this.holdItem.label,
+            cellCount: this.holdItem.cells.length,
+            material: this.holdItem.material,
+            accentHex:
+              this.holdItem.material === 'energy' || this.holdItem.material === 'solid'
+                ? `#${this.holdItem.hue.toString(16).padStart(6, '0')}`
+                : MATERIAL_META[this.holdItem.material].swatch,
+            used: false,
+            footprint2d: this.holdItem.cells.map(([cx, , cz]): [number, number] => [cx, cz]),
+            isTall: Math.max(...this.holdItem.cells.map((c) => c[1])) > 0,
+          }
+        : null,
       tray: this.tray.map((p) => {
         const seen = new Set<string>();
         const footprint2d: Array<[number, number]> = [];
@@ -1351,6 +1521,8 @@ export class BlastScene implements GeoScene {
         } else if (action === 'geo.tray1') this.selectTray(0);
         else if (action === 'geo.tray2') this.selectTray(1);
         else if (action === 'geo.tray3') this.selectTray(2);
+        else if (e.key.toLowerCase() === 'c') this.holdCurrent();
+        else if (e.key.toLowerCase() === 'k') this.toggleKeystone();
         else {
           const moves: Record<string, [number, number]> = {
             'geo.left': [-1, 0],
@@ -1426,6 +1598,21 @@ export class BlastScene implements GeoScene {
       if (this.missingMarkers.children.length > 0) {
         this.missingMarkerMat.opacity = 0.28 + 0.28 * (0.5 + 0.5 * Math.sin(t * 4.2));
       }
+      if (this.shockwaves.length > 0) {
+        this.shockwaves = this.shockwaves.filter((sw) => {
+          sw.age += dt;
+          const p = sw.age / sw.maxAge;
+          if (p >= 1) {
+            this.scene.remove(sw.mesh);
+            (sw.mesh.material as THREE.Material).dispose();
+            return false;
+          }
+          const scale = 1 + p * Math.max(this.W, this.D) * 1.15;
+          sw.mesh.scale.set(scale, scale, scale);
+          (sw.mesh.material as THREE.MeshBasicMaterial).opacity = (1 - p) * 0.85;
+          return true;
+        });
+      }
 
       this.pipeline.render(this.scene, this.rig.camera);
       scheduleNextFrame(
@@ -1448,6 +1635,15 @@ export class BlastScene implements GeoScene {
     else cancelAnimationFrame(this.loopId);
     this.abort.abort();
     this.resizeObserver.disconnect();
+    this.disposeFrameGroup();
+    for (const t of this.tray) this.disposeTrayPieceMat(t);
+    if (this.holdItem) this.disposeTrayPieceMat(this.holdItem);
+    for (const sw of this.shockwaves) {
+      this.scene.remove(sw.mesh);
+      (sw.mesh.material as THREE.Material).dispose();
+    }
+    this.shockwaves = [];
+    this.shockwaveGeo.dispose();
     this.cubeGeo.dispose();
     this.missingMarkerGeo.dispose();
     this.missingMarkerMat.dispose();

@@ -133,7 +133,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors ${!muted ? 'bg-sky-400/20 border-sky-400/70 text-sky-200' : 'bg-slate-900/80 border-slate-700/80 text-slate-300'}`}>
                 {muted ? 'All sound muted' : 'Sound on'}
               </button>
-              <span className="text-xs text-slate-400">Mutes effects and music together. The header speaker and the M key do the same.</span>
+              <span className="text-xs text-slate-400">Mutes effects and music together. The Menu drawer mute toggle and the M key do the same.</span>
             </div>
           </section>
 

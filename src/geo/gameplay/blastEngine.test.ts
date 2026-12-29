@@ -4,6 +4,7 @@ import {
   computeDropHeight,
   normalizeCells,
   rotateCellsAround,
+  scoreBlastClear,
   shapeKeyCells,
   type BlastCell,
 } from './blastEngine';
@@ -66,5 +67,37 @@ describe('blastEngine computeDropHeight', () => {
     // Inner cell (1, *, 1) is valid at tier 2
     g[0][1][1] = 'a'; g[1][1][1] = 'b'; g[2][1][1] = 'c';
     expect(computeDropHeight(g, 8, 8, 6, [[0, 0, 0]], 1, 1, isPyramid)).toBe(3);
+  });
+
+  it('allows Energy phase-through pieces to fill buried pockets under overhangs', () => {
+    const g = makeGrid(6, 4, 4);
+    // Overhang at y=2 leaving y=0..1 empty underneath
+    g[2][1][1] = 'cap';
+    // Normal drop lands on top at y=3
+    expect(computeDropHeight(g, 4, 4, 6, [[0, 0, 0]], 1, 1, alwaysValid, false)).toBe(3);
+    // Phase-through drop plugs the pocket at y=0
+    expect(computeDropHeight(g, 4, 4, 6, [[0, 0, 0]], 1, 1, alwaysValid, true)).toBe(0);
+  });
+});
+
+describe('blastEngine scoreBlastClear', () => {
+  it('awards Heavy Ballast bonus for Steel and Stone cells', () => {
+    const res = scoreBlastClear(64, 1, ['wood', 'steel', 'stone', 'rubber']);
+    expect(res.heavyBonus).toBe(50);
+    expect(res.monolith).toBe(false);
+    expect(res.gained).toBe(640 + 50);
+  });
+
+  it('doubles plane score on Monolith (>=50% single non-solid material)', () => {
+    const res = scoreBlastClear(64, 1, ['steel', 'steel', 'steel', 'wood']);
+    expect(res.monolith).toBe(true);
+    expect(res.dominantMaterial).toBe('steel');
+    expect(res.gained).toBe(640 * 2 + 75);
+  });
+
+  it('does not trigger Monolith bonus for starter solid pieces', () => {
+    const res = scoreBlastClear(64, 1, ['solid', 'solid', 'solid', 'solid']);
+    expect(res.monolith).toBe(false);
+    expect(res.gained).toBe(640);
   });
 });

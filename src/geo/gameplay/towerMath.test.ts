@@ -1,9 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { blockTopY, hasBlockFallen, isBlockSettled, MAX_FALLEN_BLOCKS } from './towerMath';
+import {
+  blockBottomExtent,
+  blockTopY,
+  detectBridgeSpan,
+  hasBlockFallen,
+  isBlockSettled,
+  MAX_FALLEN_BLOCKS,
+} from './towerMath';
 
 const IDENTITY = { x: 0, y: 0, z: 0, w: 1 };
 const ROT_Z_90 = { x: 0, y: 0, z: Math.SQRT1_2, w: Math.SQRT1_2 };
 const ROT_X_90 = { x: Math.SQRT1_2, y: 0, z: 0, w: Math.SQRT1_2 };
+const ROT_Y_90 = { x: 0, y: Math.SQRT1_2, z: 0, w: Math.SQRT1_2 };
+const ROT_Y_45 = { x: 0, y: Math.sin(Math.PI / 8), z: 0, w: Math.cos(Math.PI / 8) };
 
 describe('Tower blockTopY (rotated world-space height)', () => {
   it('measures upright blocks accurately', () => {
@@ -32,6 +41,61 @@ describe('Tower blockTopY (rotated world-space height)', () => {
 
   it('keeps sphere height invariant under rotation', () => {
     expect(blockTopY('sphere', 2.0, ROT_Z_90)).toBeCloseTo(2.55, 5);
+  });
+
+  it('computes accurate bottom clearance extents for Tower drop height', () => {
+    expect(blockBottomExtent('box', IDENTITY)).toBeCloseTo(0.5, 5);
+    expect(blockBottomExtent('beam', IDENTITY)).toBeCloseTo(1.3, 5);
+    expect(blockBottomExtent('beam', ROT_Z_90)).toBeCloseTo(0.225, 5);
+    expect(blockBottomExtent('lpiece', IDENTITY)).toBeCloseTo(0.9, 5);
+  });
+});
+
+describe('Geo Sandbox detectBridgeSpan (orientation-agnostic)', () => {
+  it('detects East-West, North-South, and diagonal bridges', () => {
+    expect(
+      detectBridgeSpan([
+        { kind: 'box', x: -0.9, y: 0.5, z: 0, top: 1.0, q: IDENTITY },
+        { kind: 'box', x: 0.9, y: 0.5, z: 0, top: 1.0, q: IDENTITY },
+        { kind: 'plank', x: 0, y: 1.14, z: 0, top: 1.28, q: IDENTITY },
+      ]),
+    ).toBe(true);
+
+    // North-South bridge (plank rotated 90° around Y)
+    expect(
+      detectBridgeSpan([
+        { kind: 'box', x: 0, y: 0.5, z: -0.9, top: 1.0, q: IDENTITY },
+        { kind: 'box', x: 0, y: 0.5, z: 0.9, top: 1.0, q: IDENTITY },
+        { kind: 'plank', x: 0, y: 1.14, z: 0, top: 1.28, q: ROT_Y_90 },
+      ]),
+    ).toBe(true);
+
+    // Diagonal 45° bridge
+    const d = 0.9 * Math.SQRT1_2;
+    expect(
+      detectBridgeSpan([
+        { kind: 'box', x: -d, y: 0.5, z: d, top: 1.0, q: IDENTITY },
+        { kind: 'box', x: d, y: 0.5, z: -d, top: 1.0, q: IDENTITY },
+        { kind: 'plank', x: 0, y: 1.14, z: 0, top: 1.28, q: ROT_Y_45 },
+      ]),
+    ).toBe(true);
+  });
+
+  it('rejects single-pillar or vertically tipped planks', () => {
+    expect(
+      detectBridgeSpan([
+        { kind: 'box', x: -0.9, y: 0.5, z: 0, top: 1.0, q: IDENTITY },
+        { kind: 'plank', x: 0, y: 1.14, z: 0, top: 1.28, q: IDENTITY },
+      ]),
+    ).toBe(false);
+
+    expect(
+      detectBridgeSpan([
+        { kind: 'box', x: -0.9, y: 0.5, z: 0, top: 1.0, q: IDENTITY },
+        { kind: 'box', x: 0.9, y: 0.5, z: 0, top: 1.0, q: IDENTITY },
+        { kind: 'plank', x: 0, y: 1.5, z: 0, top: 2.7, q: ROT_Z_90 },
+      ]),
+    ).toBe(false);
   });
 });
 

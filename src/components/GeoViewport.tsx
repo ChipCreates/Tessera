@@ -48,6 +48,7 @@ interface GeoViewportProps {
   goalPlanes?: number;
   targetMeters?: number;
   baseSize?: number;
+  pbHeight?: number;
   onBlastProgress?: (planesCleared: number, score: number) => void;
   onBlastWin?: (score: number, planes: number) => void;
   onTowerBest?: (height: number) => void;
@@ -71,6 +72,7 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
   goalPlanes = 1,
   targetMeters = 4.2,
   baseSize = 8.5,
+  pbHeight = 0,
   onBlastProgress,
   onBlastWin,
   onTowerBest,
@@ -201,7 +203,7 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
             onWin: (h) => {
               cbRef.current.onTowerWin?.(h);
             },
-          }, activePool, featuredMaterial);
+          }, activePool, featuredMaterial, pbHeight);
         } else {
           created = await PlaygroundScene.create(container, {
             onSnapshot: (s) => {
@@ -364,6 +366,30 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
     }
   }, []);
 
+  const handleHoldBlast = useCallback(() => {
+    if (sceneRef.current instanceof BlastScene) {
+      sceneRef.current.holdCurrent();
+    }
+  }, []);
+
+  const handleToggleKeystone = useCallback(() => {
+    if (sceneRef.current instanceof BlastScene) {
+      sceneRef.current.toggleKeystone();
+    }
+  }, []);
+
+  const handleRerollTower = useCallback(() => {
+    if (sceneRef.current instanceof TowerScene) {
+      sceneRef.current.rerollTray();
+    }
+  }, []);
+
+  const handleKeepBuilding = useCallback(() => {
+    if (sceneRef.current instanceof TowerScene) {
+      sceneRef.current.continueEndless();
+    }
+  }, []);
+
   const renderArenaSelector = (compact = false) => {
     if (mode !== 'blast' || !onArenaShapeChange) return null;
     const activeOpt = ARENA_OPTIONS.find((o) => o.key === arenaShape);
@@ -412,6 +438,7 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
       onNextStage={onNextStage}
       nextStageLabel={nextStageLabel}
       onRestart={handleRestart}
+      onKeepBuilding={handleKeepBuilding}
     />
   );
 
@@ -449,6 +476,14 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
           >
             Retry
           </button>
+        </div>
+      )}
+
+      {mode === 'blast' && !loading && !error && blastSnap?.lastBonus && (
+        <div className="pointer-events-none absolute left-1/2 -translate-x-1/2 top-14 portrait:top-32 z-20 rounded-xl border border-amber-400/60 bg-[#1a1308]/92 px-3.5 py-1.5 text-center shadow-xl whitespace-nowrap">
+          <div className="font-display text-xs sm:text-sm font-extrabold text-amber-300 tracking-wide">
+            {blastSnap.lastBonus}
+          </div>
         </div>
       )}
 
@@ -808,6 +843,43 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
                       })}
                     </span>
                   </div>
+                  <div className="space-y-0.5">
+                    <div className="flex justify-between text-[10px]">
+                      <span className="text-slate-400">Sway</span>
+                      <span
+                        className={`font-mono-num font-semibold ${
+                          (towerSnap.sway ?? 0) > 0.65
+                            ? 'text-rose-400'
+                            : (towerSnap.sway ?? 0) > 0.3
+                              ? 'text-amber-300'
+                              : 'text-emerald-300'
+                        }`}
+                      >
+                        {Math.round((towerSnap.sway ?? 0) * 100)}%
+                      </span>
+                    </div>
+                    <div className="h-1 rounded-full bg-slate-800 overflow-hidden">
+                      <div
+                        className={`h-full transition-all duration-100 ${
+                          (towerSnap.sway ?? 0) > 0.65
+                            ? 'bg-rose-400'
+                            : (towerSnap.sway ?? 0) > 0.3
+                              ? 'bg-amber-400'
+                              : 'bg-emerald-400'
+                        }`}
+                        style={{ width: `${Math.min(100, Math.round((towerSnap.sway ?? 0) * 100))}%` }}
+                      />
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={(towerSnap.rerollsLeft ?? 0) <= 0}
+                    onClick={handleRerollTower}
+                    className="w-full btn-tactile rounded-lg h-7 text-[10px] font-semibold text-sky-200 disabled:opacity-40 whitespace-nowrap"
+                    title="Deal a fresh tray of 3 blocks (+1 earned every 2 m climbed)"
+                  >
+                    Refresh Tray ({towerSnap.rerollsLeft ?? 0})
+                  </button>
                 </div>
               )}
             </>
@@ -949,22 +1021,50 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
               </div>
             )}
             {mode === 'blast' && blastSnap && (
-              <button
-                type="button"
-                onClick={handleToggleXray}
-                className={`w-full rounded-lg h-7 text-[10px] font-semibold border flex items-center justify-center gap-1.5 transition-colors ${
-                  blastSnap.xray
-                    ? 'bg-amber-400/20 border-amber-400 text-amber-200'
-                    : 'btn-tactile text-slate-200'
-                }`}
-                title="Fade upper blocks to inspect buried holes underneath"
-              >
-                {blastSnap.xray ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
-                <span>X-Ray{blastSnap.xray ? ' On' : ''}</span>
-                {(blastSnap.buriedHoles ?? 0) > 0 && (
-                  <span className="font-mono-num text-amber-300">({blastSnap.buriedHoles})</span>
+              <div className="space-y-1">
+                <button
+                  type="button"
+                  onClick={handleToggleXray}
+                  className={`w-full rounded-lg h-7 text-[10px] font-semibold border flex items-center justify-center gap-1.5 transition-colors ${
+                    blastSnap.xray
+                      ? 'bg-amber-400/20 border-amber-400 text-amber-200'
+                      : 'btn-tactile text-slate-200'
+                  }`}
+                  title="Fade upper blocks to inspect buried holes underneath"
+                >
+                  {blastSnap.xray ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
+                  <span>X-Ray{blastSnap.xray ? ' On' : ''}</span>
+                  {(blastSnap.buriedHoles ?? 0) > 0 && (
+                    <span className="font-mono-num text-amber-300">({blastSnap.buriedHoles})</span>
+                  )}
+                </button>
+                {arenaShape !== 'cylinder' && (
+                  <div className="grid grid-cols-2 gap-1">
+                    <button
+                      type="button"
+                      onClick={handleHoldBlast}
+                      disabled={!blastSnap.canHold}
+                      className="btn-tactile rounded-lg h-7 text-[10px] font-semibold text-slate-200 disabled:opacity-40 whitespace-nowrap"
+                      title="Hold current piece (C)"
+                    >
+                      {blastSnap.holdItem ? `Hold: ${blastSnap.holdItem.label}` : 'Hold (C)'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleToggleKeystone}
+                      disabled={(blastSnap.keystones ?? 0) <= 0}
+                      className={`rounded-lg h-7 text-[10px] font-semibold border whitespace-nowrap disabled:opacity-40 transition-colors ${
+                        blastSnap.keystoneActive
+                          ? 'bg-emerald-400/25 border-emerald-400 text-emerald-200'
+                          : 'btn-tactile text-emerald-300'
+                      }`}
+                      title="1×1 phase-through Keystone earned on plane clears (K)"
+                    >
+                      Key ×{blastSnap.keystones ?? 0}
+                    </button>
+                  </div>
                 )}
-              </button>
+              </div>
             )}
           </div>
 

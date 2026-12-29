@@ -23,15 +23,26 @@ import {
   STORAGE_KEY_SETTINGS,
   STORAGE_KEY_3D_RECORDS,
 } from './engine';
+import {
+  STORAGE_KEY_LEADERBOARD,
+  STORAGE_KEY_PLAYER_NAME,
+} from './leaderboard';
+import { STORAGE_KEY_STARS } from './stars';
+import { STORAGE_KEY_DAILY } from './daily';
 
 export type StorageBackend = 'tauri-sqlite' | 'sqljs-indexeddb' | 'localstorage';
 
-const LEGACY_KEYS = [
+export const KNOWN_STORAGE_KEYS = [
   STORAGE_KEY_STATS,
   STORAGE_KEY_ACHIEVEMENTS,
   STORAGE_KEY_SETTINGS,
   STORAGE_KEY_3D_RECORDS,
-];
+  STORAGE_KEY_LEADERBOARD,
+  STORAGE_KEY_PLAYER_NAME,
+  STORAGE_KEY_STARS,
+  STORAGE_KEY_DAILY,
+] as const;
+const LEGACY_KEYS = KNOWN_STORAGE_KEYS;
 const SCHEMA_SQL =
   'CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL); PRAGMA user_version = 1;';
 

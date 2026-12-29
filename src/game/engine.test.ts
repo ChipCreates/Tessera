@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   COLS, ROWS, TETROMINOES, PENTOMINOES, MODES,
   emptyBoard, rotateMatrix, getBounds, spawnPiece, collides, getGhostY,
-  getDropInterval, scoreForLines, pullFromBag, fullRows, clearRows,
+  getDropInterval, scoreForLines, isBoardEmpty, linesForLevel,
+  pullFromBag, fullRows, clearRows,
   type Board,
 } from './engine';
 
@@ -315,5 +316,33 @@ describe('Wave 2: SRS wall kicks, T-Spin, Combo & B2B', () => {
     const reset = scoreForAction({ linesCleared: 0, level: 1, tspin: 'none', combo: 3, b2b: true, boardCols: 10 });
     expect(reset.nextCombo).toBe(-1);
     expect(reset.nextB2b).toBe(true);
+  });
+
+  it('detects empty boards and awards Perfect Clear bonus', () => {
+    const empty = emptyBoard();
+    expect(isBoardEmpty(empty)).toBe(true);
+    empty[17][0] = { grad: 'g', color: '#fff' };
+    expect(isBoardEmpty(empty)).toBe(false);
+
+    const pc = scoreForAction({
+      linesCleared: 4,
+      level: 2,
+      tspin: 'none',
+      combo: -1,
+      b2b: false,
+      boardCols: 10,
+      perfectClear: true,
+    });
+    // Tessera (800*2) + Perfect Clear (1800*2) = 5200
+    expect(pc.perfectClear).toBe(true);
+    expect(pc.gained).toBe(5200);
+    expect(pc.label).toBe('PERFECT TESSERA!');
+  });
+
+  it('scales linesForLevel down as the well widens to keep pacing snappy', () => {
+    expect(linesForLevel(10)).toBe(10);
+    expect(linesForLevel(14)).toBe(7);
+    expect(linesForLevel(20)).toBe(5);
+    expect(linesForLevel(36)).toBe(4);
   });
 });

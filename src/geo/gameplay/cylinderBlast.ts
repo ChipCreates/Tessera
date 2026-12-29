@@ -15,6 +15,17 @@ import { addGround, addRoundPlinth, plinthMaterial } from '../systems/plinth';
 import { SFX } from '../../game/sound';
 import { actionForKey, getLiveBindings } from '../../game/bindings';
 import { countBuriedHoles, findHighlightLayer, lowestIncompleteLayer } from './blastMath';
+import {
+  allPolarOrientations,
+  computePolarDropHeight,
+  modSector as modSectorBase,
+  normalizePolar,
+  polarKey,
+  rotatePolarYaw,
+  sectorFromWorldXZ,
+  tipPolar,
+  type PolarCell,
+} from './cylinderMath';
 
 /**
  * CYLINDER BLAST 3D — Concentric radial ring arena with curved beveled
@@ -33,8 +44,6 @@ const RING_RADII: Array<[number, number]> = [
   [3.42, 4.62],
   [4.69, 5.89],
 ];
-
-type PolarCell = [number, number, number]; // [dr, dy, ds]
 
 interface ArcBlueprint {
   name: string;
@@ -72,6 +81,7 @@ interface FallingDebris {
   mesh: THREE.Mesh;
   body: RAPIER.RigidBody;
   life: number;
+  ownsMaterial?: boolean;
 }
 
 export interface CylinderBlastCallbacks {
@@ -110,24 +120,7 @@ function createArcWedgeGeometry(rIn: number, rOut: number): THREE.ExtrudeGeometr
 }
 
 function modSector(s: number): number {
-  return ((s % SECTORS) + SECTORS) % SECTORS;
-}
-
-function normalizePolar(cells: PolarCell[]): void {
-  const minR = Math.min(...cells.map((c) => c[0]));
-  const minY = Math.min(...cells.map((c) => c[1]));
-  const minS = Math.min(...cells.map((c) => c[2]));
-  for (const c of cells) {
-    c[0] -= minR;
-    c[1] -= minY;
-    c[2] -= minS;
-  }
-}
-
-function polarKey(cells: PolarCell[]): string {
-  const copy = cells.map((c) => [...c] as PolarCell);
-  normalizePolar(copy);
-  return copy.map((c) => c.join(',')).sort().join(';');
+  return modSectorBase(s, SECTORS);
 }
 
 export class CylinderBlastScene implements GeoScene {
@@ -136,6 +129,7 @@ export class CylinderBlastScene implements GeoScene {
   private rig: CameraRig;
   private world: RAPIER.World;
   private grid: (THREE.Mesh | null)[][][] = []; // [y][r][s]
+  private arenaGroup: THREE.Group | null = null;
   private wedgeGeos: THREE.ExtrudeGeometry[] = [];
   private tray: TrayPiece[] = [];
   private selected = 0;
@@ -263,6 +257,7 @@ export class CylinderBlastScene implements GeoScene {
     // wedge pieces stacking into a tower on a table, no wireframe cage,
     // no top rings, no guide struts).
     const group = new THREE.Group();
+    this.arenaGroup = group;
     this.scene.add(group);
     const outerMax = RING_RADII[RINGS - 1][1];
     addGround(group, outerMax + 9);
@@ -406,38 +401,17 @@ export class CylinderBlastScene implements GeoScene {
   }
 
   private dropHeight(cells: PolarCell[], baseR: number, baseS: number): number | null {
-    for (const [dr] of cells) {
-      if (baseR + dr < 0 || baseR + dr >= RINGS) return null;
-    }
-    let landY = 0;
-    for (const [dr, dy, ds] of cells) {
-      const rr = baseR + dr;
-      const ss = modSector(baseS + ds);
-      let colTop = 0;
-      for (let y = H - 1; y >= 0; y--) {
-        if (this.grid[y][rr][ss]) {
-          colTop = y + 1;
-          break;
-        }
-      }
-      landY = Math.max(landY, colTop - dy);
-    }
-    for (const [dr, dy, ds] of cells) {
-      const ty = landY + dy;
-      const rr = baseR + dr;
-      const ss = modSector(baseS + ds);
-      if (ty < 0 || ty >= H) return null;
-      if (this.grid[ty][rr][ss]) return null;
-    }
-    return landY;
+    return computePolarDropHeight(this.grid, RINGS, SECTORS, H, cells, baseR, baseS);
   }
 
   private canFitAnywhere(cells: PolarCell[]): boolean {
-    const maxDr = Math.max(...cells.map((c) => c[0]));
-    if (maxDr >= RINGS) return false;
-    for (let r = 0; r <= RINGS - 1 - maxDr; r++) {
-      for (let s = 0; s < SECTORS; s++) {
-        if (this.dropHeight(cells, r, s) !== null) return true;
+    for (const orient of allPolarOrientations(cells, RINGS, H)) {
+      const maxDr = Math.max(...orient.map((c) => c[0]));
+      if (maxDr >= RINGS) continue;
+      for (let r = 0; r <= RINGS - 1 - maxDr; r++) {
+        for (let s = 0; s < SECTORS; s++) {
+          if (this.dropHeight(orient, r, s) !== null) return true;
+        }
       }
     }
     return false;
@@ -458,10 +432,13 @@ export class CylinderBlastScene implements GeoScene {
   }
 
   private updateGhost(): void {
+    const oldMat = this.ghost.userData.sharedMat as THREE.Material | undefined;
     while (this.ghost.children.length > 0) {
-      const c = this.ghost.children[0] as THREE.Mesh;
-      this.ghost.remove(c);
-      (c.material as THREE.Material).dispose();
+      this.ghost.remove(this.ghost.children[0]);
+    }
+    if (oldMat) {
+      oldMat.dispose();
+      this.ghost.userData.sharedMat = undefined;
     }
     const piece = this.tray[this.selected];
     if (!piece || piece.used || this.over || this.won) return;
@@ -470,6 +447,7 @@ export class CylinderBlastScene implements GeoScene {
     const valid = landY !== null;
     const baseY = landY ?? 0;
 
+    // Share one ghost material across all cells of the piece
     const ghostMat = new THREE.MeshStandardMaterial({
       color: valid ? 0x38bdf8 : 0xf43f5e,
       emissive: valid ? 0x38bdf8 : 0xf43f5e,
@@ -478,17 +456,17 @@ export class CylinderBlastScene implements GeoScene {
       opacity: valid ? 0.42 : 0.28,
       depthWrite: false,
     });
+    this.ghost.userData.sharedMat = ghostMat;
 
     for (const [dr, dy, ds] of piece.cells) {
       const rr = this.hover.r + dr;
       const ss = modSector(this.hover.s + ds);
       const ty = baseY + dy;
       if (rr < 0 || rr >= RINGS || ty >= H) continue;
-      const m = new THREE.Mesh(this.wedgeGeos[rr], ghostMat.clone());
+      const m = new THREE.Mesh(this.wedgeGeos[rr], ghostMat);
       this.positionWedgeMesh(m, rr, ty * LAYER_H, ss);
       this.ghost.add(m);
     }
-    ghostMat.dispose();
   }
 
   public selectTray(index: number): void {
@@ -505,23 +483,7 @@ export class CylinderBlastScene implements GeoScene {
     if (this.over || this.won) return;
     const piece = this.tray[this.selected];
     if (!piece || piece.used) return;
-    const next = piece.cells.map(([dr, dy, ds]): PolarCell =>
-      dir > 0 ? [-ds, dy, dr] : [ds, dy, -dr],
-    );
-    normalizePolar(next);
-    const maxDr = Math.max(...next.map((c) => c[0]));
-    if (maxDr >= RINGS) {
-      // If rotating radial span exceeds 3 rings (e.g. quarter-arc), mirror it radially instead
-      const mirrored = piece.cells.map(([dr, dy, ds]): PolarCell => [
-        Math.max(...piece.cells.map((c) => c[0])) - dr,
-        dy,
-        ds,
-      ]);
-      normalizePolar(mirrored);
-      piece.cells = mirrored;
-    } else {
-      piece.cells = next;
-    }
+    piece.cells = rotatePolarYaw(piece.cells, dir, RINGS);
     SFX.rotate3d();
     this.clampHover();
     this.updateGhost();
@@ -533,17 +495,8 @@ export class CylinderBlastScene implements GeoScene {
     const piece = this.tray[this.selected];
     if (!piece || piece.used) return;
 
-    const tryTip = (axis: 's' | 'r'): PolarCell[] => {
-      const out = piece.cells.map(([dr, dy, ds]): PolarCell => {
-        if (axis === 'r') return dir > 0 ? [dr, -ds, dy] : [dr, ds, -dy];
-        return dir > 0 ? [-dy, dr, ds] : [dy, -dr, ds];
-      });
-      normalizePolar(out);
-      return out;
-    };
-
-    const a = tryTip('r');
-    const b = tryTip('s');
+    const a = tipPolar(piece.cells, 'r', dir);
+    const b = tipPolar(piece.cells, 's', dir);
     const curKey = polarKey(piece.cells);
     const valid = (cells: PolarCell[]) =>
       Math.max(...cells.map((c) => c[0])) < RINGS &&
@@ -578,6 +531,8 @@ export class CylinderBlastScene implements GeoScene {
     if (landY === null) return;
 
     const mat = this.makeMaterial(piece.material, piece.hue);
+    const ownsMat = piece.material === 'energy';
+    let firstCell = true;
     for (const [dr, dy, ds] of piece.cells) {
       const rr = this.hover.r + dr;
       const ss = modSector(this.hover.s + ds);
@@ -586,6 +541,9 @@ export class CylinderBlastScene implements GeoScene {
       this.positionWedgeMesh(mesh, rr, ty * LAYER_H + 3.0, ss);
       mesh.userData.targetY = ty * LAYER_H;
       mesh.userData.material = piece.material;
+      mesh.userData.baseMat = mat;
+      mesh.userData.ownsMaterial = ownsMat && firstCell;
+      firstCell = false;
       mesh.castShadow = !this.pipeline.isSoftwareGl;
       mesh.receiveShadow = true;
       this.scene.add(mesh);
@@ -637,6 +595,10 @@ export class CylinderBlastScene implements GeoScene {
       for (let s = 0; s < SECTORS; s++) {
         const mesh = this.grid[y][r][s]!;
         this.grid[y][r][s] = null;
+        // Restore solid material if X-Ray was active so debris never flies out as translucent grey
+        if (mesh.userData.baseMat) {
+          mesh.material = mesh.userData.baseMat as THREE.Material;
+        }
         const ang = s * SECTOR_ANGLE;
         const vx = Math.cos(ang) * 7.5;
         const vz = Math.sin(ang) * 7.5;
@@ -662,7 +624,7 @@ export class CylinderBlastScene implements GeoScene {
           ),
           body,
         );
-        this.debris.push({ mesh, body, life: 2.2 });
+        this.debris.push({ mesh, body, life: 2.2, ownsMaterial: !!mesh.userData.ownsMaterial });
       }
     }
 
@@ -870,8 +832,7 @@ export class CylinderBlastScene implements GeoScene {
         bestRing = idx;
       }
     });
-    const ang = Math.atan2(_hit.z, _hit.x);
-    const sector = modSector(Math.round(-ang / SECTOR_ANGLE));
+    const sector = sectorFromWorldXZ(_hit.x, _hit.z, SECTORS);
     if (bestRing !== this.hover.r || sector !== this.hover.s) {
       this.hover = { r: bestRing, s: sector };
       this.clampHover();
@@ -987,6 +948,12 @@ export class CylinderBlastScene implements GeoScene {
         else if (action === 'geo.place') {
           e.preventDefault();
           this.placeCurrent();
+        } else if (action === 'geo.cycleTray') {
+          e.preventDefault();
+          const open = this.tray.map((p, i) => (p.used ? -1 : i)).filter((i) => i >= 0);
+          if (open.length > 0) {
+            this.selectTray(open[(open.indexOf(this.selected) + 1) % open.length]);
+          }
         } else if (action === 'geo.tray1') this.selectTray(0);
         else if (action === 'geo.tray2') this.selectTray(1);
         else if (action === 'geo.tray3') this.selectTray(2);
@@ -1043,6 +1010,7 @@ export class CylinderBlastScene implements GeoScene {
           f.mesh.quaternion.set(q.x, q.y, q.z, q.w);
           if (f.life <= 0) {
             this.scene.remove(f.mesh);
+            if (f.ownsMaterial) (f.mesh.material as THREE.Material).dispose();
             this.world.removeRigidBody(f.body);
             return false;
           }
@@ -1076,6 +1044,40 @@ export class CylinderBlastScene implements GeoScene {
     else cancelAnimationFrame(this.loopId);
     this.abort.abort();
     this.resizeObserver.disconnect();
+    if (this.arenaGroup) {
+      this.scene.remove(this.arenaGroup);
+      this.arenaGroup.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        mesh.geometry?.dispose();
+        const mat = mesh.material as THREE.Material | THREE.Material[] | undefined;
+        const mats = Array.isArray(mat) ? mat : mat ? [mat] : [];
+        for (const m of mats) {
+          const std = m as THREE.MeshStandardMaterial;
+          std.map?.dispose();
+          std.normalMap?.dispose();
+          std.bumpMap?.dispose();
+          std.roughnessMap?.dispose();
+          m.dispose();
+        }
+      });
+      this.arenaGroup = null;
+    }
+    const ownedMats = new Set<THREE.Material>();
+    for (let y = 0; y < H; y++) {
+      for (let r = 0; r < RINGS; r++) {
+        for (let s = 0; s < SECTORS; s++) {
+          const m = this.grid[y]?.[r]?.[s];
+          if (m?.userData.ownsMaterial && m.userData.baseMat) {
+            ownedMats.add(m.userData.baseMat as THREE.Material);
+          }
+        }
+      }
+    }
+    for (const f of this.debris) {
+      if (f.ownsMaterial) ownedMats.add(f.mesh.material as THREE.Material);
+    }
+    for (const m of ownedMats) m.dispose();
+    (this.ghost.userData.sharedMat as THREE.Material | undefined)?.dispose();
     this.wedgeGeos.forEach((g) => g.dispose());
     this.missingMarkerMat.dispose();
     this.xrayMat.dispose();
