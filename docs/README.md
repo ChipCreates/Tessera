@@ -76,8 +76,8 @@ authority — see above.
 
 ### Provenance notes
 
-- The `design/` docs were copied verbatim from
-  `/mnt/Deep_Forge/Projects/geometric/docs/` on 2026-12-27. The GEOMETRIC
+- The `design/` docs were copied verbatim from the original GEOMETRIC
+  project's `docs/` directory on 2026-12-27. The GEOMETRIC
   project's own README and `src/gameplay/README.md` are summarized in the
   2026-12-22 discussion record (modes define rules/scoring on the shared
   foundation; they do not get their own physics or rendering).

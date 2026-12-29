@@ -73,8 +73,7 @@ the playground and Blast/Tower levels beyond it.
 
 ## Existing implementation to draw on
 
-The GEOMETRIC project (`/mnt/Deep_Forge/Projects/geometric`, private repo
-ChipCreates/geometric) already contains a working Three.js + Rapier
+The GEOMETRIC project (repo ChipCreates/geometric) already contains a working Three.js + Rapier
 playground, Blast v1, Tower, and falling levels 1–5, playtested with Chip
 on 2026-12-22. The extension should reuse that work where it fits rather
 than rebuilding the playground from scratch. Open implementation question:

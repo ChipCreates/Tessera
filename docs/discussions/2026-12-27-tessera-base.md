@@ -7,8 +7,8 @@ block-blast game be built as its extension. The locked 2026-12-22 design
 ## Tessera found
 
 Chip: "I found my original implementation of tetris, that I called
-Tessera" — at `/mnt/Deep_Forge/Projects/tetris/Tessera - Grey Harbor.html`
-on Leviathan.
+Tessera" — originally saved as `Tessera - Grey Harbor.html` alongside
+an earlier `tetris.html`.
 
 That folder holds two files:
 
@@ -44,10 +44,8 @@ WASD; settings not persisted; no auto-pause on tab hide;
   be an extension of this game."
 - "new repo and folder for Tessera"
 
-Done that day: private repo **ChipCreates/Tessera** (the GitHub App could
-not create it — 403 — so it was created via Chip's authenticated `gh` on
-Leviathan; kept private, Chip did not say public), folder
-`/mnt/Deep_Forge/Projects/Tessera`, seed commit `4a3e549` with the
+Done that day: repo **ChipCreates/Tessera** (created via authenticated
+`gh` CLI), seed commit `4a3e549` with the
 original byte-identical as `index.html` (sha256 `498fc6d6…`, now preserved
 at `legacy/tessera-original.html`), README, and an extension doc.
 

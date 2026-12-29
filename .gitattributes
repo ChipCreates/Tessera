@@ -1,0 +1,32 @@
+# Normalize line endings across platforms
+* text=auto eol=lf
+
+# Windows batch/PowerShell scripts
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# Binary assets
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.ico binary
+*.icns binary
+*.hdr binary
+*.wav binary
+*.ogg binary
+*.mp3 binary
+*.woff2 binary
+*.wasm binary
+*.sqlite3 binary
+*.db binary
+
+# Keep archived prototype accurate & out of language stats
+legacy/** linguist-vendored
+public/** linguist-vendored
+
+# Exclude repo housekeeping & local docs from release tarballs
+.gitattributes export-ignore
+.gitignore export-ignore
+coverage/ export-ignore

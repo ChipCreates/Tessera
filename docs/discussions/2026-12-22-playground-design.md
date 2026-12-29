@@ -33,7 +33,7 @@ name from his document. Phase 0 (technical feasibility) first.
   is built into Godot (default since 4.6), so no custom engine build or
   GDExtension; single-threaded web export needs no COOP/COEP headers
   (GitHub Pages can't send them); GDScript, not C#, for web.
-- Godot 4.8 stable installed on Leviathan (`G:\Tools\Godot-4.8`); spike
+- Godot 4.8 stable spike
   scaffolded (Compatibility renderer, Jolt set explicitly — a
   hand-written project file silently falls back to GodotPhysics
   otherwise), headless-verified, web export ~32.4 MB raw / ~9.7 MB
@@ -56,7 +56,7 @@ name from his document. Phase 0 (technical feasibility) first.
 
 ## Playground polish and the quality principle
 
-Chip directed playground polish with files modified directly on Leviathan.
+Chip directed playground polish directly in the local workspace.
 Landed and approved ("perfect. I'm happy with the playground"):
 
 - Mass by volume × material density (wood/rubber/stone/glass/steel, later
@@ -145,7 +145,7 @@ the ramp note in BLAST-DESIGN.md: flat 8×8 tray-of-3 levels 1–5.)
   blasting out as physics cubes, auto-advance after level complete.
   Chip's view requirements: truly flat, head-on square camera, no
   trapezoid lean, no 3D-looking pieces, **bloom eliminated** in these
-  levels. Keyboard + mouse (he has no touch on Leviathan) plus touch
+  levels. Keyboard + mouse (desktop without touch) plus touch
   gestures.
 - Chip played through to the 3D shift: "not as smooth and gameplay is
   broken." Smoothing built: **Level 6 = 3D Blast intro** (one plane),
