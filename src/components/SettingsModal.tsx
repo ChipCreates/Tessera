@@ -25,6 +25,10 @@ interface SettingsModalProps {
   onMutedChange: (muted: boolean) => void;
   ghostMode: GhostMode;
   onGhostModeChange: (mode: GhostMode) => void;
+  dasMs: number;
+  onDasMsChange: (ms: number) => void;
+  arrMs: number;
+  onArrMsChange: (ms: number) => void;
 }
 
 const GROUPS: Array<{ scope: BindingScope; title: string }> = [
@@ -46,6 +50,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onMutedChange,
   ghostMode,
   onGhostModeChange,
+  dasMs,
+  onDasMsChange,
+  arrMs,
+  onArrMsChange,
 }) => {
   const [capturing, setCapturing] = useState<{ actionId: string; slot: number } | null>(null);
   const [warning, setWarning] = useState<string | null>(null);
@@ -141,6 +149,53 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </button>
               ))}
               <span className="text-xs text-slate-400 ml-2">Shows where the falling piece will land.</span>
+            </div>
+          </section>
+
+          <section className="space-y-2">
+            <h3 className="text-xs font-semibold text-slate-400">Classic handling — DAS / ARR</h3>
+            <div className="surface-panel rounded-xl px-3.5 py-3 space-y-2.5">
+              <label className="flex items-center gap-3 text-xs text-slate-300">
+                <span className="w-12 shrink-0 font-semibold">DAS</span>
+                <input
+                  type="range"
+                  min={60}
+                  max={240}
+                  step={5}
+                  value={dasMs}
+                  onChange={(e) => onDasMsChange(Number(e.target.value))}
+                  className="flex-1 accent-sky-400"
+                  aria-label="Delayed Auto Shift (ms)"
+                />
+                <span className="font-mono-num w-14 text-right text-slate-200">{dasMs} ms</span>
+              </label>
+              <label className="flex items-center gap-3 text-xs text-slate-300">
+                <span className="w-12 shrink-0 font-semibold">ARR</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={80}
+                  step={5}
+                  value={arrMs}
+                  onChange={(e) => onArrMsChange(Number(e.target.value))}
+                  className="flex-1 accent-sky-400"
+                  aria-label="Auto Repeat Rate (ms)"
+                />
+                <span className="font-mono-num w-14 text-right text-slate-200">{arrMs} ms</span>
+              </label>
+              <div className="flex items-center justify-between text-[11px] text-slate-400">
+                <span>Delay before slide repeat (DAS) and repeat speed (ARR).</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onDasMsChange(140);
+                    onArrMsChange(35);
+                  }}
+                  className="text-sky-300 hover:text-white font-semibold"
+                >
+                  Reset
+                </button>
+              </div>
             </div>
           </section>
 

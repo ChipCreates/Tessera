@@ -10,7 +10,9 @@ import {
   collides,
   getGhostY,
   getDropInterval,
-  scoreForLines,
+  getWallKicks,
+  detectTSpin,
+  scoreForAction,
   pullFromBag,
   fullRows,
   clearRows,
@@ -103,6 +105,8 @@ interface FallingBoardProps {
   highestStartLevel?: number;
   onStartLevelChange?: (level: number) => void;
   onLevelReached?: (level: number) => void;
+  dasMs?: number;
+  arrMs?: number;
 }
 
 export const FallingBoard: React.FC<FallingBoardProps> = ({
@@ -119,6 +123,8 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
   highestStartLevel = 1,
   onStartLevelChange,
   onLevelReached,
+  dasMs = 140,
+  arrMs = 35,
 }) => {
   const activeModeKey: ModeKey = campaign ? campaign.modeKey : modeKey;
 
@@ -172,6 +178,16 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
   const bannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lockTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lockResetsRef = useRef(0);
+  const lastMoveWasRotateRef = useRef(false);
+  const comboRef = useRef(-1);
+  const b2bRef = useRef(false);
+  const calloutTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [callout, setCallout] = useState<{ title: string; sub?: string; key: number } | null>(null);
+  const showCallout = useCallback((title: string, sub?: string) => {
+    setCallout({ title, sub, key: Date.now() });
+    if (calloutTimerRef.current) clearTimeout(calloutTimerRef.current);
+    calloutTimerRef.current = setTimeout(() => setCallout(null), 1400);
+  }, []);
   const touchRef = useRef<{
     startX: number;
     startY: number;
@@ -240,6 +256,10 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
       setWidening(false);
       setAnimatingWidth(false);
       setLevelBanner(null);
+      setCallout(null);
+      comboRef.current = -1;
+      b2bRef.current = false;
+      lastMoveWasRotateRef.current = false;
       const rows = fillRef.current.rows;
       const cols = effectiveColsForLevel(initialLevel, fillRef.current.cols);
       gridSizeRef.current = { cols, rows };
@@ -431,6 +451,8 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
       }
 
       const clearedRows = fullRows(nextBoard);
+      const tspin = detectTSpin(curBoard, pieceToLock, lastMoveWasRotateRef.current);
+      lastMoveWasRotateRef.current = false;
 
       const spawnNext = (boardAfter: Board) => {
         const curCols = boardAfter[0]?.length ?? gridSizeRef.current.cols;
@@ -459,12 +481,30 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
         setTimeout(() => setBoardPop(false), 160);
 
         const count = clearedRows.length;
-        const gained = Math.round(scoreForLines(count, curLevel) * Math.max(1, boardCols / COLS));
-        const newScore = curScore + gained;
+        const wasB2b = b2bRef.current;
+        const res = scoreForAction({
+          linesCleared: count,
+          level: curLevel,
+          tspin,
+          combo: comboRef.current,
+          b2b: wasB2b,
+          boardCols,
+        });
+        comboRef.current = res.nextCombo;
+        b2bRef.current = res.nextB2b;
+        const newScore = curScore + res.gained;
         const newLines = curLines + count;
         const newLevel = curCampaign
           ? curCampaign.startLevel + Math.floor(newLines / 5)
           : gameStartLevelRef.current + Math.floor(newLines / 10);
+
+        if (res.label || res.nextCombo >= 1) {
+          const title = res.label ?? `COMBO ×${res.nextCombo + 1}`;
+          const parts: string[] = [];
+          if (wasB2b && res.isDifficult) parts.push('BACK-TO-BACK');
+          if (res.label && res.nextCombo >= 1) parts.push(`COMBO ×${res.nextCombo + 1}`);
+          showCallout(title, parts.length > 0 ? parts.join(' · ') : undefined);
+        }
 
         setScore(newScore);
         setLines(newLines);
@@ -532,11 +572,24 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
           spawnNext(filtered);
         }, 250);
       } else {
+        comboRef.current = -1;
+        if (tspin !== 'none') {
+          const res = scoreForAction({
+            linesCleared: 0,
+            level: curLevel,
+            tspin,
+            combo: -1,
+            b2b: b2bRef.current,
+            boardCols,
+          });
+          setScore(curScore + res.gained);
+          if (res.label) showCallout(res.label);
+        }
         SFX.lock();
         spawnNext(nextBoard);
       }
     },
-    [drawPiece, onUnlockAchievement],
+    [drawPiece, onUnlockAchievement, showCallout],
   );
 
   const movePiece = useCallback(
@@ -544,6 +597,7 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
       const { phase: p, board: b, active: act, clearingRows: cr, widening: wd } = stateRef.current;
       if (p !== 'playing' || !act || cr.length > 0 || wd) return false;
       if (!collides(b, act.shape, act.x + dx, act.y + dy)) {
+        lastMoveWasRotateRef.current = false;
         const moved = { ...act, x: act.x + dx, y: act.y + dy };
         setActive(moved);
         if (dx !== 0) {
@@ -563,19 +617,13 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
       const { phase: p, board: b, active: act, clearingRows: cr, widening: wd } = stateRef.current;
       if (p !== 'playing' || !act || cr.length > 0 || wd) return;
       const rotated = rotateMatrix(act.shape, dir);
-      const kicks = [
-        [0, 0],
-        [-1, 0],
-        [1, 0],
-        [-2, 0],
-        [2, 0],
-        [0, -1],
-        [-1, -1],
-        [1, -1],
-      ];
+      const fromRot = (act.rot ?? 0) as 0 | 1 | 2 | 3;
+      const toRot = (((fromRot + (dir >= 0 ? 1 : 3)) % 4) as 0 | 1 | 2 | 3);
+      const kicks = getWallKicks(act.def.id, fromRot, toRot);
       for (const [kx, ky] of kicks) {
         if (!collides(b, rotated, act.x + kx, act.y + ky)) {
-          const nextP = { ...act, shape: rotated, x: act.x + kx, y: act.y + ky };
+          lastMoveWasRotateRef.current = true;
+          const nextP = { ...act, shape: rotated, x: act.x + kx, y: act.y + ky, rot: toRot };
           setActive(nextP);
           SFX.rotate();
           resetLockTimerIfGrounded(b, nextP);
@@ -611,6 +659,7 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
     clearTimeout(lockTimerRef.current ?? undefined);
     lockTimerRef.current = null;
     lockResetsRef.current = 0;
+    lastMoveWasRotateRef.current = false;
     SFX.hold();
     const curCols = stateRef.current.board[0]?.length ?? gridSizeRef.current.cols;
     if (!hd) {
@@ -636,6 +685,7 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
       const { board: b, active: act, phase: p, clearingRows: cr, widening: wd } = stateRef.current;
       if (p !== 'playing' || !act || cr.length > 0 || wd) return;
       if (!collides(b, act.shape, act.x, act.y + 1)) {
+        lastMoveWasRotateRef.current = false;
         setActive((prev) => (prev ? { ...prev, y: prev.y + 1 } : null));
         if (lockTimerRef.current) {
           clearTimeout(lockTimerRef.current);
@@ -656,14 +706,15 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
       clearTimeout(lockTimerRef.current ?? undefined);
       if (widenTimerRef.current) clearTimeout(widenTimerRef.current);
       if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
+      if (calloutTimerRef.current) clearTimeout(calloutTimerRef.current);
     },
     [],
   );
 
-  // Keyboard controls with DAS/ARR auto-repeat
+  // Keyboard controls with user-tunable DAS/ARR auto-repeat
   useEffect(() => {
-    const DAS_MS = 140;
-    const ARR_MS = 35;
+    const DAS_MS = Math.max(60, Math.min(240, dasMs));
+    const ARR_MS = Math.max(12, Math.min(80, arrMs));
     const timers = new Map<
       string,
       { delay: ReturnType<typeof setTimeout> | null; repeat: ReturnType<typeof setInterval> | null }
@@ -754,7 +805,7 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
       window.removeEventListener('blur', stopAll);
       stopAll();
     };
-  }, [movePiece, rotatePiece, hardDrop, holdPiece, bindings]);
+  }, [movePiece, rotatePiece, hardDrop, holdPiece, bindings, dasMs, arrMs]);
 
   // Touch & swipe gestures
   const onTouchStart = (e: React.TouchEvent) => {
@@ -805,6 +856,11 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
     const totalRows = board.length;
     const totalCols = board[0]?.length ?? COLS;
     const ghostY = active && ghostMode !== 'off' ? getGhostY(board, active) : null;
+    const isLocking =
+      phase === 'playing' &&
+      active !== null &&
+      clearingRows.length === 0 &&
+      collides(board, active.shape, active.x, active.y + 1);
     const activeMap = new Set<string>();
     const ghostMap = new Set<string>();
 
@@ -837,7 +893,7 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
           cells.push(
             <div
               key={key}
-              className="block-cell block-filled"
+              className={`block-cell block-filled ${isLocking ? 'block-locking' : ''}`}
               style={{ background: active!.def.grad }}
             />,
           );
@@ -865,7 +921,7 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
       }
     }
     return cells;
-  }, [board, active, ghostMode, clearingRows]);
+  }, [board, active, ghostMode, clearingRows, phase]);
 
   const ghostLabel =
     ghostMode === 'outline' ? 'Outline' : ghostMode === 'solid' ? 'Solid' : 'Off';
@@ -1206,6 +1262,23 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
                     ? `The well widens — ${levelBanner.cols} cols`
                     : `${levelBanner.cols} cols`}
                 </div>
+              </div>
+            )}
+
+            {/* Transient T-Spin / Back-to-Back / Combo callout */}
+            {callout && (
+              <div
+                key={callout.key}
+                className="callout-badge absolute top-14 left-1/2 z-30 rounded-xl border border-amber-400/60 bg-[#1a1308]/92 px-3.5 py-1.5 text-center shadow-xl shadow-black/60 whitespace-nowrap"
+              >
+                <div className="font-display text-sm font-extrabold leading-tight text-amber-300">
+                  {callout.title}
+                </div>
+                {callout.sub && (
+                  <div className="text-[10px] font-semibold leading-tight text-sky-300">
+                    {callout.sub}
+                  </div>
+                )}
               </div>
             )}
           </div>

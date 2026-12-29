@@ -48,6 +48,8 @@ interface PersistedSettings {
   bindings?: BindingMap;
   musicOn?: boolean;
   musicVolume?: number;
+  dasMs?: number;
+  arrMs?: number;
 }
 
 // Progression (Chip, 2026-12-28, superseding the Geo-door folding):
@@ -62,7 +64,7 @@ const NAV_ITEMS: Array<{ key: AppSection; label: string }> = [
 ];
 
 /** Visible build marker so a merged build is never mistaken for a stale one. */
-export const BUILD_MARKER = 'merged build 2026-12-29 · 3d-playability';
+export const BUILD_MARKER = 'merged build 2026-12-29 · classic-srs';
 
 const SectionLoading: React.FC<{ label: string }> = ({ label }) => (
   <div className="w-full h-full flex items-center justify-center bg-[#070b14] text-slate-300">
@@ -199,6 +201,16 @@ export default function App() {
     return typeof saved.musicVolume === 'number' ? saved.musicVolume : 0.7;
   });
 
+  const [dasMs, setDasMs] = useState<number>(() => {
+    const saved = storageGet<PersistedSettings>(STORAGE_KEY_SETTINGS, {});
+    return typeof saved.dasMs === 'number' ? saved.dasMs : 140;
+  });
+
+  const [arrMs, setArrMs] = useState<number>(() => {
+    const saved = storageGet<PersistedSettings>(STORAGE_KEY_SETTINGS, {});
+    return typeof saved.arrMs === 'number' ? saved.arrMs : 35;
+  });
+
   const [bindings, setBindings] = useState<BindingMap>(() => {
     const saved = storageGet<PersistedSettings>(STORAGE_KEY_SETTINGS, {});
     return mergeBindings(saved.bindings);
@@ -209,8 +221,8 @@ export default function App() {
     SFX.setMuted(muted);
     MUSIC.configure({ enabled: musicOn, volume: musicVolume, muted });
     setLiveBindings(bindings);
-    storageSet(STORAGE_KEY_SETTINGS, { muted, ghostMode, bindings, musicOn, musicVolume });
-  }, [muted, ghostMode, bindings, musicOn, musicVolume]);
+    storageSet(STORAGE_KEY_SETTINGS, { muted, ghostMode, bindings, musicOn, musicVolume, dasMs, arrMs });
+  }, [muted, ghostMode, bindings, musicOn, musicVolume, dasMs, arrMs]);
 
   // Music starts on first user gesture (autoplay policy), then loops.
   useEffect(() => {
@@ -466,6 +478,8 @@ export default function App() {
             highestStartLevel={threeDRecords.highestClassicLevel ?? 1}
             onStartLevelChange={setClassicLevel}
             onLevelReached={(l) => unlockSegmentLevel('highestClassicLevel', l)}
+            dasMs={dasMs}
+            arrMs={arrMs}
           />
         )}
 
@@ -598,6 +612,10 @@ export default function App() {
         onMutedChange={setMuted}
         ghostMode={ghostMode}
         onGhostModeChange={setGhostMode}
+        dasMs={dasMs}
+        onDasMsChange={setDasMs}
+        arrMs={arrMs}
+        onArrMsChange={setArrMs}
       />
 
       <HelpModal open={showHelp} onClose={() => setShowHelp(false)} bindings={bindings} />

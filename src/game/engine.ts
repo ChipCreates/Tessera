@@ -38,6 +38,8 @@ export interface ActivePiece {
   shape: number[][];
   x: number;
   y: number;
+  /** Orientation state: 0=spawn, 1=R, 2=180, 3=L (used for SRS kicks & T-Spins). */
+  rot?: 0 | 1 | 2 | 3;
 }
 
 export interface ThreeDRecords {
@@ -307,8 +309,129 @@ export const spawnPiece = (def: PieceDef, cols = COLS): ActivePiece => {
   const { minR } = getBounds(shape);
   const x = Math.floor((cols - shape[0].length) / 2);
   const y = -minR;
-  return { def, shape, x, y };
+  return { def, shape, x, y, rot: 0 };
 };
+
+// Official SRS kick tables converted to board coords (y increases downward).
+const SRS_KICKS_JLSTZ: Record<string, Array<[number, number]>> = {
+  '0>1': [[0, 0], [-1, 0], [-1, -1], [0, 2], [-1, 2]],
+  '1>0': [[0, 0], [1, 0], [1, 1], [0, -2], [1, -2]],
+  '1>2': [[0, 0], [1, 0], [1, 1], [0, -2], [1, -2]],
+  '2>1': [[0, 0], [-1, 0], [-1, -1], [0, 2], [-1, 2]],
+  '2>3': [[0, 0], [1, 0], [1, -1], [0, 2], [1, 2]],
+  '3>2': [[0, 0], [-1, 0], [-1, 1], [0, -2], [-1, -2]],
+  '3>0': [[0, 0], [-1, 0], [-1, 1], [0, -2], [-1, -2]],
+  '0>3': [[0, 0], [1, 0], [1, -1], [0, 2], [1, 2]],
+};
+
+const SRS_KICKS_I: Record<string, Array<[number, number]>> = {
+  '0>1': [[0, 0], [-2, 0], [1, 0], [-2, 1], [1, -2]],
+  '1>0': [[0, 0], [2, 0], [-1, 0], [2, -1], [-1, 2]],
+  '1>2': [[0, 0], [-1, 0], [2, 0], [-1, -2], [2, 1]],
+  '2>1': [[0, 0], [1, 0], [-2, 0], [1, 2], [-2, -1]],
+  '2>3': [[0, 0], [2, 0], [-1, 0], [2, -1], [-1, 2]],
+  '3>2': [[0, 0], [-2, 0], [1, 0], [-2, 1], [1, -2]],
+  '3>0': [[0, 0], [1, 0], [-2, 0], [1, 2], [-2, -1]],
+  '0>3': [[0, 0], [-1, 0], [2, 0], [-1, -2], [2, 1]],
+};
+
+const PENTOMINO_KICKS: Array<[number, number]> = [
+  [0, 0], [-1, 0], [1, 0], [-2, 0], [2, 0], [0, -1], [-1, -1], [1, -1], [0, 1],
+];
+
+export function getWallKicks(
+  pieceId: string,
+  fromRot: 0 | 1 | 2 | 3,
+  toRot: 0 | 1 | 2 | 3,
+): Array<[number, number]> {
+  const key = `${fromRot}>${toRot}`;
+  if (pieceId === 'T4_I') return SRS_KICKS_I[key] ?? [[0, 0]];
+  if (pieceId.startsWith('T4_')) return SRS_KICKS_JLSTZ[key] ?? [[0, 0]];
+  return PENTOMINO_KICKS;
+}
+
+export type TSpinKind = 'none' | 'mini' | 'full';
+
+/** 3-corner T-Spin detection around the 3×3 T center (walls/floor count as filled). */
+export function detectTSpin(
+  board: Board,
+  piece: ActivePiece,
+  lastMoveWasRotate: boolean,
+): TSpinKind {
+  if (!lastMoveWasRotate || piece.def.id !== 'T4_T') return 'none';
+  const rows = board.length;
+  const cols = board[0]?.length ?? COLS;
+  const cx = piece.x + 1;
+  const cy = piece.y + 1;
+  const filled = (x: number, y: number) =>
+    x < 0 || x >= cols || y >= rows || (y >= 0 && board[y][x] !== null);
+  const tl = filled(cx - 1, cy - 1);
+  const tr = filled(cx + 1, cy - 1);
+  const br = filled(cx + 1, cy + 1);
+  const bl = filled(cx - 1, cy + 1);
+  const count = (tl ? 1 : 0) + (tr ? 1 : 0) + (br ? 1 : 0) + (bl ? 1 : 0);
+  if (count < 3) return 'none';
+  const rot = piece.rot ?? 0;
+  const frontFilled =
+    rot === 0 ? tl && tr :
+    rot === 1 ? tr && br :
+    rot === 2 ? br && bl :
+    bl && tl;
+  return frontFilled ? 'full' : 'mini';
+}
+
+export interface ActionScoreResult {
+  gained: number;
+  label: string | null;
+  isDifficult: boolean;
+  nextCombo: number;
+  nextB2b: boolean;
+}
+
+const TSPIN_FULL_TABLE = [400, 800, 1200, 1600];
+const TSPIN_MINI_TABLE = [100, 200, 400, 800];
+
+/** Unified guideline scoring: base clear / T-Spin + B2B 1.5× + Combo + width multiplier. */
+export function scoreForAction(opts: {
+  linesCleared: number;
+  level: number;
+  tspin: TSpinKind;
+  combo: number;
+  b2b: boolean;
+  boardCols: number;
+}): ActionScoreResult {
+  const { linesCleared, level, tspin, combo, b2b, boardCols } = opts;
+  const widthMult = Math.max(1, boardCols / COLS);
+  const isDifficult = linesCleared >= 4 || (tspin !== 'none' && linesCleared > 0);
+  let base = 0;
+  let label: string | null = null;
+
+  if (tspin === 'full') {
+    base = (TSPIN_FULL_TABLE[Math.min(linesCleared, 3)] ?? 1600) * level;
+    label = linesCleared === 0 ? 'T-SPIN' : linesCleared === 1 ? 'T-SPIN SINGLE' : linesCleared === 2 ? 'T-SPIN DOUBLE' : 'T-SPIN TRIPLE';
+  } else if (tspin === 'mini') {
+    base = (TSPIN_MINI_TABLE[Math.min(linesCleared, 3)] ?? 800) * level;
+    label = linesCleared === 0 ? 'T-SPIN MINI' : 'T-SPIN MINI SINGLE';
+  } else if (linesCleared > 0) {
+    base = scoreForLines(linesCleared, level);
+    if (linesCleared >= 4) label = linesCleared === 4 ? 'TESSERA!' : 'MEGA CLEAR!';
+  }
+
+  let nextB2b = b2b;
+  if (linesCleared > 0) {
+    if (isDifficult) {
+      if (b2b) base = Math.round(base * 1.5);
+      nextB2b = true;
+    } else {
+      nextB2b = false;
+    }
+  }
+
+  const nextCombo = linesCleared > 0 ? combo + 1 : -1;
+  const comboBonus = linesCleared > 0 && nextCombo >= 1 ? 50 * nextCombo * level : 0;
+  const gained = Math.round((base + comboBonus) * widthMult);
+  return { gained, label, isDifficult, nextCombo, nextB2b };
+}
 
 export const collides = (board: Board, shape: number[][], offsetX: number, offsetY: number): boolean => {
   const rows = board.length;

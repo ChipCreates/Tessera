@@ -811,11 +811,7 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
           </div>
         )}
 
-{!isLandscape && materialNote && !loading && !error && (
-          <div className="pointer-events-none absolute top-2 left-2 z-10 surface-dock rounded-lg px-2.5 py-1 text-[11px] text-amber-200">
-            {materialNote}
-          </div>
-        )}
+        {/* Material note is shown cleanly inside the landscape status pill and below the portrait card */}
 
         {/* Landscape-only compact Compass Rose anchored cleanly in bottom-left */}
         {isLandscape && !loading && !error && (

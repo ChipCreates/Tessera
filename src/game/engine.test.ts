@@ -272,3 +272,48 @@ describe('gradual widening (Chip, 2026-12-28)', () => {
     expect(cells).toHaveLength(3);
   });
 });
+
+import { getWallKicks, detectTSpin, scoreForAction } from './engine';
+
+describe('Wave 2: SRS wall kicks, T-Spin, Combo & B2B', () => {
+  it('returns official SRS kick tables for JLSTZ and I pieces, symmetric kicks for pentominoes', () => {
+    expect(getWallKicks('T4_T', 0, 1)).toEqual([[0, 0], [-1, 0], [-1, -1], [0, 2], [-1, 2]]);
+    expect(getWallKicks('T4_I', 0, 1)).toEqual([[0, 0], [-2, 0], [1, 0], [-2, 1], [1, -2]]);
+    expect(getWallKicks('P5_F', 0, 1).length).toBeGreaterThanOrEqual(8);
+  });
+
+  it('detects full and mini T-Spins only when last move was a rotation', () => {
+    const board = emptyBoard();
+    const tDef = TETROMINOES.find((p) => p.id === 'T4_T')!;
+    const piece = { def: tDef, shape: tDef.shape, x: 3, y: 10, rot: 0 as const };
+    // Surround 3 corners: both front corners (TL, TR) + BL
+    board[10][3] = { grad: 'g', color: '#fff' }; // TL
+    board[10][5] = { grad: 'g', color: '#fff' }; // TR
+    board[12][3] = { grad: 'g', color: '#fff' }; // BL
+    expect(detectTSpin(board, piece, false)).toBe('none');
+    expect(detectTSpin(board, piece, true)).toBe('full');
+
+    // Only 1 front corner (TL) + both back corners (BL, BR) => mini
+    board[10][5] = null;
+    board[12][5] = { grad: 'g', color: '#fff' };
+    expect(detectTSpin(board, piece, true)).toBe('mini');
+  });
+
+  it('scores T-Spin Double, Back-to-Back 1.5x, and Combo bonuses', () => {
+    const tsd = scoreForAction({ linesCleared: 2, level: 1, tspin: 'full', combo: -1, b2b: false, boardCols: 10 });
+    expect(tsd.gained).toBe(1200);
+    expect(tsd.label).toBe('T-SPIN DOUBLE');
+    expect(tsd.nextB2b).toBe(true);
+    expect(tsd.nextCombo).toBe(0);
+
+    const b2bTessera = scoreForAction({ linesCleared: 4, level: 1, tspin: 'none', combo: 0, b2b: true, boardCols: 10 });
+    // 800 * 1.5 = 1200 + combo 50*1*1 = 1250
+    expect(b2bTessera.gained).toBe(1250);
+    expect(b2bTessera.nextCombo).toBe(1);
+    expect(b2bTessera.nextB2b).toBe(true);
+
+    const reset = scoreForAction({ linesCleared: 0, level: 1, tspin: 'none', combo: 3, b2b: true, boardCols: 10 });
+    expect(reset.nextCombo).toBe(-1);
+    expect(reset.nextB2b).toBe(true);
+  });
+});
