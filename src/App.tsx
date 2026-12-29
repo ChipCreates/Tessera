@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, Suspense, lazy } from 'react';
-import { Volume2, VolumeX, Trophy, Settings, CircleHelp, Info, Box, Cylinder, Pyramid, Lock } from 'lucide-react';
+import { Volume2, VolumeX, Trophy, Settings, CircleHelp, Info, Box, Cylinder, Pyramid, Lock, Menu, X } from 'lucide-react';
 import {
   ACHIEVEMENTS_DEF,
   DEFAULT_3D_RECORDS,
@@ -75,7 +75,7 @@ const NAV_ITEMS: Array<{ key: AppSection; label: string }> = [
 ];
 
 /** Visible build marker so a merged build is never mistaken for a stale one. */
-export const BUILD_MARKER = 'merged build 2026-12-29 · leaderboard';
+export const BUILD_MARKER = 'merged build 2026-12-29 · header-drawer';
 
 const SectionLoading: React.FC<{ label: string }> = ({ label }) => (
   <div className="w-full h-full flex items-center justify-center bg-[#070b14] text-slate-300">
@@ -215,6 +215,7 @@ export default function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const [showAbout, setShowAbout] = useState(false);
+  const [showDrawer, setShowDrawer] = useState(false);
 
   const [musicOn, setMusicOn] = useState<boolean>(() => {
     const saved = storageGet<PersistedSettings>(STORAGE_KEY_SETTINGS, {});
@@ -278,6 +279,7 @@ export default function App() {
         setShowAwards(false);
         setShowHelp(false);
         setShowAbout(false);
+        setShowDrawer(false);
         setPendingScore(null);
       }
     };
@@ -427,13 +429,13 @@ export default function App() {
         </div>
       )}
 
-      {/* Strict 3-Zone Top Navigation Bar */}
+      {/* Minimal Arcade Top Navigation Bar */}
       <header
-        className={`shrink-0 px-1.5 min-[420px]:px-2 sm:px-3 lg:px-6 border-b border-slate-800/90 bg-[#0a0f1a] flex items-center justify-between gap-1 min-[420px]:gap-2 sm:gap-3 lg:gap-8 z-30 ${
-          isCompactHeight ? 'h-11' : 'h-14 sm:h-20'
+        className={`shrink-0 px-2.5 sm:px-4 lg:px-6 border-b border-slate-800/90 bg-[#0a0f1a] flex items-center justify-between gap-2 sm:gap-4 lg:gap-8 z-30 ${
+          isCompactHeight ? 'h-11' : 'h-14 sm:h-16 lg:h-[4.5rem]'
         }`}
       >
-        {/* Zone 1: Gemini logo lockup (Chip-supplied, transparent) */}
+        {/* Zone 1: Gemini logo lockup */}
         <button
           type="button"
           onClick={() => {
@@ -446,17 +448,17 @@ export default function App() {
           <img
             src="./brand/logo.webp"
             srcSet="./brand/logo-512.webp 512w, ./brand/logo.webp 1024w"
-            sizes="(max-width: 639px) 96px, 220px"
+            sizes="(max-width: 639px) 96px, 200px"
             alt="Tessera — 3D Block Blast & Tower Game"
-            className={`${isCompactHeight ? 'h-9 sm:h-9' : 'h-6 min-[420px]:h-8 sm:h-[4.5rem]'} w-auto max-w-[64px] min-[420px]:max-w-[92px] sm:max-w-[110px] lg:max-w-[230px] object-contain`}
+            className={`${isCompactHeight ? 'h-8' : 'h-8 sm:h-11 lg:h-14'} w-auto max-w-[78px] min-[420px]:max-w-[100px] sm:max-w-[140px] lg:max-w-[200px] object-contain`}
             draggable={false}
           />
         </button>
 
-        {/* Zone 2: Clean Single-Line Text Mode Navigation */}
+        {/* Zone 2: Centered Single-Line Progression Navigation */}
         <nav
           aria-label="Game Modes"
-          className="flex items-center gap-1 min-[420px]:gap-2.5 sm:gap-4 lg:gap-7 overflow-x-auto h-full min-w-0"
+          className="flex-1 flex items-center justify-center gap-2.5 min-[420px]:gap-4 sm:gap-6 lg:gap-8 overflow-x-auto h-full min-w-0"
         >
           {NAV_ITEMS.map((item) => {
             const active = section === item.key;
@@ -468,7 +470,7 @@ export default function App() {
                   SFX.uiClick();
                   setSection(item.key);
                 }}
-                className={`relative h-full flex items-center text-[9px] min-[420px]:text-xs sm:text-sm font-medium whitespace-nowrap shrink-0 transition-colors ${
+                className={`relative h-full flex items-center text-[11px] min-[420px]:text-xs sm:text-sm font-medium whitespace-nowrap shrink-0 transition-colors ${
                   active ? 'text-white' : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
@@ -481,63 +483,132 @@ export default function App() {
           })}
         </nav>
 
-        {/* Zone 3: Primary Utilities */}
-        <div className="flex items-center gap-0.5 min-[420px]:gap-1 sm:gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => setMuted((m) => !m)}
-            className="btn-tactile w-6 h-6 min-[420px]:w-7 min-[420px]:h-7 sm:w-9 sm:h-9 rounded-lg flex items-center justify-center text-slate-300 hover:text-white"
-            title={muted ? 'Unmute Audio' : 'Mute Audio'}
-            aria-label={muted ? 'Unmute Audio' : 'Mute Audio'}
-          >
-            {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-          </button>
+        {/* Zone 3: Single Slide-Out Menu Drawer Button */}
+        <div className="flex items-center shrink-0">
           <button
             type="button"
             onClick={() => {
               SFX.uiClick();
-              setShowSettings(true);
+              setShowDrawer(true);
             }}
-            className="btn-tactile w-6 h-6 min-[420px]:w-7 min-[420px]:h-7 sm:w-9 sm:h-9 rounded-lg flex items-center justify-center text-slate-300 hover:text-white"
-            title="Settings"
-            aria-label="Settings"
+            className="btn-tactile h-8 w-8 sm:h-9 sm:w-9 rounded-lg flex items-center justify-center text-slate-200 hover:text-white shrink-0"
+            title="Menu — Scores, Settings, Help & About"
+            aria-label="Open menu"
+            aria-expanded={showDrawer}
           >
-            <Settings className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => { SFX.uiClick(); setShowHelp(true); }}
-            className="btn-tactile w-6 h-6 min-[420px]:w-7 min-[420px]:h-7 sm:w-9 sm:h-9 rounded-lg flex items-center justify-center text-slate-300 hover:text-white"
-            title="Help — how to play"
-            aria-label="Help — how to play"
-          >
-            <CircleHelp className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => { SFX.uiClick(); setShowAbout(true); }}
-            className="btn-tactile w-6 h-6 min-[420px]:w-7 min-[420px]:h-7 sm:w-9 sm:h-9 rounded-lg flex items-center justify-center text-slate-300 hover:text-white"
-            title="About Tessera"
-            aria-label="About Tessera"
-          >
-            <Info className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              SFX.uiClick();
-              setShowAwards(true);
-            }}
-            className="btn-tactile h-6 min-[420px]:h-7 sm:h-9 px-1 min-[420px]:px-1.5 sm:px-3.5 rounded-lg text-xs font-semibold text-slate-100 flex items-center gap-1.5 sm:gap-2 whitespace-nowrap shrink-0"
-          >
-            <Trophy className="w-3.5 h-3.5 text-amber-400" />
-            <span className="hidden sm:inline">Awards</span>
-            <span className="hidden min-[420px]:inline font-mono-num text-slate-400">
-              {unlockedCount}/{ACHIEVEMENTS_DEF.length}
-            </span>
+            <Menu className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
           </button>
         </div>
       </header>
+
+      {/* Slide-out Arcade Utility Drawer */}
+      {showDrawer && (
+        <div
+          className="fixed inset-0 z-50 bg-black/60 flex justify-end"
+          onClick={() => setShowDrawer(false)}
+        >
+          <aside
+            role="dialog"
+            aria-modal="true"
+            aria-label="Tessera Menu"
+            onClick={(e) => e.stopPropagation()}
+            className="w-64 max-w-[82vw] h-full bg-[#0b101c] border-l border-slate-800 shadow-2xl flex flex-col"
+          >
+            <div className="px-4 py-3.5 border-b border-slate-800 flex items-center justify-between">
+              <span className="font-display text-sm font-bold text-white tracking-wide">Menu</span>
+              <button
+                type="button"
+                autoFocus
+                onClick={() => setShowDrawer(false)}
+                className="btn-tactile w-8 h-8 rounded-lg flex items-center justify-center text-slate-300 hover:text-white"
+                aria-label="Close menu"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-3 flex-1 overflow-y-auto space-y-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  SFX.uiClick();
+                  setShowDrawer(false);
+                  setAwardsTab('leaderboard');
+                  setShowAwards(true);
+                }}
+                className="w-full btn-tactile rounded-xl px-3.5 py-2.5 flex items-center justify-between text-xs font-semibold text-white"
+              >
+                <span className="flex items-center gap-2.5">
+                  <Trophy className="w-4 h-4 text-amber-400" />
+                  <span>Scores</span>
+                </span>
+                <span className="font-mono-num text-[11px] text-slate-400">
+                  {unlockedCount}/{ACHIEVEMENTS_DEF.length}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMuted((m) => !m);
+                }}
+                className="w-full btn-tactile rounded-xl px-3.5 py-2.5 flex items-center justify-between text-xs font-semibold text-slate-200"
+              >
+                <span className="flex items-center gap-2.5">
+                  {muted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4 text-sky-300" />}
+                  <span>{muted ? 'Unmute Audio' : 'Mute Audio'}</span>
+                </span>
+                <span className="font-mono-num text-[10px] text-slate-500">M</span>
+              </button>
+
+              <div className="my-2 border-t border-slate-800/80" />
+
+              <button
+                type="button"
+                onClick={() => {
+                  SFX.uiClick();
+                  setShowDrawer(false);
+                  setShowSettings(true);
+                }}
+                className="w-full btn-tactile rounded-xl px-3.5 py-2.5 flex items-center gap-2.5 text-xs font-semibold text-slate-200"
+              >
+                <Settings className="w-4 h-4 text-sky-300" />
+                <span>Settings</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  SFX.uiClick();
+                  setShowDrawer(false);
+                  setShowHelp(true);
+                }}
+                className="w-full btn-tactile rounded-xl px-3.5 py-2.5 flex items-center gap-2.5 text-xs font-semibold text-slate-200"
+              >
+                <CircleHelp className="w-4 h-4 text-sky-300" />
+                <span>Help</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  SFX.uiClick();
+                  setShowDrawer(false);
+                  setShowAbout(true);
+                }}
+                className="w-full btn-tactile rounded-xl px-3.5 py-2.5 flex items-center gap-2.5 text-xs font-semibold text-slate-200"
+              >
+                <Info className="w-4 h-4 text-sky-300" />
+                <span>About</span>
+              </button>
+            </div>
+
+            <div className="px-4 py-3 border-t border-slate-800/80 text-[10px] font-mono-num text-slate-500">
+              {BUILD_MARKER}
+            </div>
+          </aside>
+        </div>
+      )}
 
       {/* Main Content Stage */}
       <div className="flex-1 min-h-0 relative">
