@@ -101,8 +101,14 @@ export function solidMaterialFor(color: number): THREE.MeshPhysicalMaterial {
   const hit = solidCache.get(color);
   if (hit) return hit;
   const mat = new THREE.MeshPhysicalMaterial({
-    color, roughness: 0.42, metalness: 0.0,
-    clearcoat: 0.55, clearcoatRoughness: 0.3, envMapIntensity: 0.9,
+    color,
+    roughness: 0.42,
+    metalness: 0.0,
+    transparent: false,
+    opacity: 1,
+    clearcoat: 0.55,
+    clearcoatRoughness: 0.3,
+    envMapIntensity: 0.9,
   });
   solidCache.set(color, mat);
   return mat;

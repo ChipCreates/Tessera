@@ -16,6 +16,7 @@ import {
   Move,
   Eye,
   EyeOff,
+  X,
 } from 'lucide-react';
 import { CompassRose, EnvironmentSpinBar } from './CameraHud';
 import { UnifiedControlDock } from './UnifiedControlDock';
@@ -104,6 +105,13 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
   const dismissTowerIntro = useCallback(() => {
     setShowTowerIntro(false);
     try { localStorage.setItem('tessera_tower_intro_seen', '1'); } catch { /* private mode */ }
+  }, []);
+  const [showTowerBanner, setShowTowerBanner] = useState<boolean>(() => {
+    try { return localStorage.getItem('tessera_tower_banner_hidden') !== '1'; } catch { return true; }
+  });
+  const dismissTowerBanner = useCallback(() => {
+    setShowTowerBanner(false);
+    try { localStorage.setItem('tessera_tower_banner_hidden', '1'); } catch { /* private mode */ }
   }, []);
 
   const [blastSnap, setBlastSnap] = useState<BlastSnapshot | null>(null);
@@ -487,9 +495,18 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
         </div>
       )}
 
-      {mode === 'tower' && !loading && !error && towerSnap && !towerSnap.won && !towerSnap.over && (
-        <div className="pointer-events-none absolute left-1/2 -translate-x-1/2 top-12 portrait:top-[8.5rem] z-10 w-[min(520px,94%)]">
-          <div className="surface-dock rounded-xl px-3 py-2 text-center space-y-0.5">
+      {mode === 'tower' && showTowerBanner && !loading && !error && towerSnap && !towerSnap.won && !towerSnap.over && (
+        <div className="pointer-events-auto absolute left-1/2 -translate-x-1/2 top-12 portrait:top-[8.5rem] z-10 w-[min(520px,94%)]">
+          <div className="relative surface-dock rounded-xl pl-3 pr-8 py-2 text-center space-y-0.5">
+            <button
+              type="button"
+              onClick={dismissTowerBanner}
+              aria-label="Dismiss objective banner"
+              title="Dismiss banner"
+              className="absolute top-1.5 right-1.5 w-6 h-6 rounded-md flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800/80 transition-colors"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
             <div className="text-xs font-semibold text-white">
               🎯 Build to {towerSnap.target.toFixed(1)} m — now {towerSnap.height.toFixed(1)} m
               <span className="text-slate-400 font-normal"> · hold steady 2s at the line to win</span>

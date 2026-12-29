@@ -248,16 +248,20 @@ export class TowerScene implements GeoScene {
       this.scene.add(this.pbLine, this.pbTag);
     }
 
-    // Ghost preview mesh (updates geometry when selected piece changes)
+    // Hovering drop preview mesh — opaque for solid starter pieces so they
+    // read as true solid blocks right from Level 1; slightly translucent for
+    // glass/other materials when unlocked.
     this.ghost = new THREE.Mesh(
       createBlockPreviewGeometry('box', 1.0),
       new THREE.MeshStandardMaterial({
-        color: 0x38bdf8,
-        emissive: 0x38bdf8,
-        emissiveIntensity: 0.45,
-        transparent: true,
-        opacity: 0.38,
-        depthWrite: false,
+        color: 0xf59e0b,
+        emissive: 0xf59e0b,
+        emissiveIntensity: 0.14,
+        roughness: 0.45,
+        metalness: 0.05,
+        transparent: false,
+        opacity: 1.0,
+        depthWrite: true,
       }),
     );
     this.scene.add(this.ghost);
@@ -379,6 +383,12 @@ export class TowerScene implements GeoScene {
     const mat = this.ghost.material as THREE.MeshStandardMaterial;
     mat.color.set(tint);
     mat.emissive.set(tint);
+    const isOpaque = piece.material === 'solid' || (piece.material !== 'glass' && piece.material !== 'energy');
+    mat.transparent = !isOpaque;
+    mat.opacity = piece.material === 'glass' ? 0.55 : isOpaque ? 1.0 : 0.72;
+    mat.emissiveIntensity = isOpaque ? 0.14 : 0.35;
+    mat.depthWrite = isOpaque;
+    mat.needsUpdate = true;
   }
 
   private towerMetrics(): { settledHeight: number; spawnTopHeight: number } {
