@@ -233,8 +233,10 @@ function buildBlockGeometryAndColliders(
 }
 
 function riverRockGeometry(s: number): { geo: THREE.BufferGeometry; points: Float32Array } {
-  // Smooth water-worn river cobble: high subdivision (detail=4) with gentle organic squash
-  const geo = new THREE.IcosahedronGeometry(0.62 * s, 4);
+  // Use indexed SphereGeometry (NOT non-indexed IcosahedronGeometry) so
+  // computeVertexNormals() averages shared vertices into silky-smooth normals
+  // with zero flat triangle faceting.
+  const geo = new THREE.SphereGeometry(0.62 * s, 36, 26);
   const pos = geo.getAttribute('position') as THREE.BufferAttribute;
   const seed = Math.random() * 100;
   const sx = rand(0.88, 1.32);
