@@ -57,7 +57,7 @@ const NAV_ITEMS: Array<{ key: AppSection; label: string }> = [
 ];
 
 /** Visible build marker so a merged build is never mistaken for a stale one. */
-export const BUILD_MARKER = 'merged build 2026-12-28 · panels';
+export const BUILD_MARKER = 'merged build 2026-12-28 · splash';
 
 const SectionLoading: React.FC<{ label: string }> = ({ label }) => (
   <div className="w-full h-full flex items-center justify-center bg-[#070b14] text-slate-300">
@@ -93,6 +93,38 @@ const LevelBar: React.FC<{
     <span className="ml-1 text-[11px] text-slate-400 whitespace-nowrap">{detail}</span>
   </div>
 );
+
+
+/** Boot splash (Chip-supplied art): orientation-aware, fades out, tap/key skips.
+ *  Rendered over the already-mounted app so it never blocks first paint. */
+const SplashScreen: React.FC = () => {
+  const [phase, setPhase] = useState<'show' | 'fade' | 'gone'>('show');
+  useEffect(() => {
+    const fade = window.setTimeout(() => setPhase('fade'), 1600);
+    const gone = window.setTimeout(() => setPhase('gone'), 2150);
+    const skip = () => setPhase((p) => (p === 'show' ? 'fade' : p));
+    window.addEventListener('pointerdown', skip);
+    window.addEventListener('keydown', skip);
+    return () => {
+      window.clearTimeout(fade); window.clearTimeout(gone);
+      window.removeEventListener('pointerdown', skip);
+      window.removeEventListener('keydown', skip);
+    };
+  }, []);
+  useEffect(() => {
+    if (phase !== 'fade') return;
+    const t = window.setTimeout(() => setPhase('gone'), 550);
+    return () => window.clearTimeout(t);
+  }, [phase]);
+  if (phase === 'gone') return null;
+  return (
+    <div aria-hidden="true" data-testid="splash"
+      className={`fixed inset-0 z-[100] bg-[#0a0e17] transition-opacity duration-500 ${phase === 'fade' ? 'opacity-0 pointer-events-none' : 'opacity-100'}`}>
+      <img src="./brand/splash-vertical.webp" alt="" className="h-full w-full object-contain landscape:hidden" />
+      <img src="./brand/splash-horizontal.webp" alt="" className="hidden h-full w-full object-cover landscape:block" />
+    </div>
+  );
+};
 
 export default function App() {
   const [section, setSection] = useState<AppSection>('classic');
@@ -265,6 +297,8 @@ export default function App() {
   const unlockedCount = ACHIEVEMENTS_DEF.filter((a) => unlocked[a.id]).length;
 
   return (
+    <>
+      <SplashScreen />
     <div className="relative flex flex-col w-full h-full overflow-hidden">
       {/* Unified Achievement Toast */}
       {toast && (
@@ -549,5 +583,6 @@ export default function App() {
         unlocked={unlocked}
       />
     </div>
+    </>
   );
 }

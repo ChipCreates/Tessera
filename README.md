@@ -23,6 +23,7 @@ decision log, and discussion records all live in `docs/`.
   460 ms lock delay, next queue showing all 3 upcoming pieces
 - Achievements and per-mode high scores, persisted in SQLite (see Storage)
 - Synthesized sound effects and original arcade chiptune music (no audio files; music on/off + volume in Settings, M mutes all)
+- **Icon + splash** — Chip-supplied TESSERA icon (launcher/PWA/Tauri/Android/iOS) and orientation-aware boot splash (vertical portrait, horizontal landscape; tap to skip).
 - **Panels** — header gear opens Settings (sound/mute, ghost piece,
   music on/off + volume, remappable key bindings with conflict
   detection, all persisted), ? opens Help (every segment, the widening
