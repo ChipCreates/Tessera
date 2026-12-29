@@ -10,6 +10,12 @@ import {
   type RenderPipeline,
 } from '../core/sceneSetup';
 import { MATERIAL_META, materialFor } from '../systems/textures';
+import {
+  addGround,
+  addHeightGauge,
+  addRoundPlinth,
+  plinthMaterial,
+} from '../systems/plinth';
 import { SFX } from '../../game/sound';
 import { actionForKey, getLiveBindings } from '../../game/bindings';
 
@@ -187,7 +193,7 @@ export class CylinderBlastScene implements GeoScene {
     const sun = new THREE.DirectionalLight(0xfff1dc, 2.0);
     sun.position.set(-14, 32, 12);
     sun.castShadow = !this.pipeline.isSoftwareGl;
-    sun.shadow.mapSize.set(1024, 1024);
+    sun.shadow.mapSize.set(this.pipeline.isSoftwareGl ? 1024 : 2048, this.pipeline.isSoftwareGl ? 1024 : 2048);
     sun.shadow.bias = -0.0005;
     sun.shadow.normalBias = 0.02;
     Object.assign(sun.shadow.camera, { left: -10, right: 10, top: 16, bottom: -6 });
@@ -235,43 +241,34 @@ export class CylinderBlastScene implements GeoScene {
   }
 
   private buildArenaFrame(): void {
-    const outerMax = RING_RADII[RINGS - 1][1] + 0.38;
-    const base = new THREE.Mesh(
-      new THREE.CylinderGeometry(outerMax, outerMax + 0.2, 0.36, 48),
-      new THREE.MeshPhysicalMaterial({
-        color: 0x0d1523,
-        roughness: 0.28,
-        metalness: 0.62,
-        clearcoat: 0.45,
-        envMapIntensity: 1.1,
-      }),
-    );
-    base.position.y = -0.18;
-    base.receiveShadow = true;
-    this.scene.add(base);
+    // Solid circular plinth + ground (Chip: Tetris meets Jenga — curved
+    // wedge pieces stacking into a tower on a table, no wireframe cage,
+    // no top rings, no guide struts).
+    const group = new THREE.Group();
+    this.scene.add(group);
+    const outerMax = RING_RADII[RINGS - 1][1];
+    addGround(group, outerMax + 9);
+    addRoundPlinth(group, outerMax);
 
-    // Central helix core hub
+    // Solid central hub the inner ring wraps around.
     const core = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.75, 1.9, 0.52, 32),
-      new THREE.MeshPhysicalMaterial({
-        color: 0x111c2e,
-        roughness: 0.32,
-        metalness: 0.72,
-        clearcoat: 0.4,
-      }),
+      new THREE.CylinderGeometry(1.72, 1.95, 0.62, 36),
+      plinthMaterial('stone', 0x39424e, 2),
     );
-    core.position.y = 0.08;
-    this.scene.add(core);
-
+    core.position.y = 0.05;
+    core.castShadow = true;
+    core.receiveShadow = true;
+    group.add(core);
     const coreCap = new THREE.Mesh(
-      new THREE.TorusGeometry(1.55, 0.04, 12, 48),
-      new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.65 }),
+      new THREE.CylinderGeometry(1.45, 1.6, 0.22, 36),
+      plinthMaterial('wood', 0x96754e, 2),
     );
-    coreCap.rotation.x = Math.PI / 2;
-    coreCap.position.y = 0.35;
-    this.scene.add(coreCap);
+    coreCap.position.y = 0.42;
+    coreCap.castShadow = true;
+    coreCap.receiveShadow = true;
+    group.add(coreCap);
 
-    // Concentric glowing guide rings on base floor & subtle top cylinder frame
+    // Faint ring + radial floor guides only, for placement readability.
     const ringBoundaries = [
       RING_RADII[0][0],
       RING_RADII[0][1] + 0.035,
@@ -280,58 +277,48 @@ export class CylinderBlastScene implements GeoScene {
     ];
     ringBoundaries.forEach((radius, idx) => {
       const floorRing = new THREE.Mesh(
-        new THREE.TorusGeometry(radius, 0.022, 8, 64),
+        new THREE.TorusGeometry(radius, 0.018, 8, 72),
         new THREE.MeshBasicMaterial({
-          color: idx === 0 || idx === 3 ? 0x38bdf8 : 0x2a4361,
+          color: idx === 0 || idx === 3 ? 0xd8b36a : 0x9db8d6,
           transparent: true,
-          opacity: idx === 0 || idx === 3 ? 0.75 : 0.6,
+          opacity: idx === 0 || idx === 3 ? 0.28 : 0.16,
+          depthWrite: false,
         }),
       );
       floorRing.rotation.x = Math.PI / 2;
-      floorRing.position.y = 0.02;
-      this.scene.add(floorRing);
-
-      if (idx === 0 || idx === 3) {
-        const topRing = new THREE.Mesh(
-          new THREE.TorusGeometry(radius, 0.02, 8, 64),
-          new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.22 }),
-        );
-        topRing.rotation.x = Math.PI / 2;
-        topRing.position.y = H * LAYER_H;
-        this.scene.add(topRing);
-      }
+      floorRing.position.y = 0.015;
+      group.add(floorRing);
     });
 
-    // Radial sector divider lines on floor
     const rMin = RING_RADII[0][0];
     const rMax = RING_RADII[RINGS - 1][1];
     const linePts: THREE.Vector3[] = [];
-    for (let s = 0; s < SECTORS; s++) {
-      const ang = (s - 0.5) * SECTOR_ANGLE;
+    for (let sIdx = 0; sIdx < SECTORS; sIdx++) {
+      const ang = (sIdx - 0.5) * SECTOR_ANGLE;
       const c = Math.cos(ang);
       const sn = Math.sin(ang);
-      linePts.push(new THREE.Vector3(c * rMin, 0.025, sn * rMin));
-      linePts.push(new THREE.Vector3(c * rMax, 0.025, sn * rMax));
+      linePts.push(new THREE.Vector3(c * rMin, 0.02, sn * rMin));
+      linePts.push(new THREE.Vector3(c * rMax, 0.02, sn * rMax));
     }
     const radialLines = new THREE.LineSegments(
       new THREE.BufferGeometry().setFromPoints(linePts),
-      new THREE.LineBasicMaterial({ color: 0x334e6f, transparent: true, opacity: 0.55 }),
+      new THREE.LineBasicMaterial({
+        color: 0x9db8d6,
+        transparent: true,
+        opacity: 0.15,
+        depthWrite: false,
+      }),
     );
-    this.scene.add(radialLines);
+    group.add(radialLines);
 
-    // Subtle vertical outer guide struts every 3 sectors (cardinal 90° posts)
-    const strutGeo = new THREE.BoxGeometry(0.055, H * LAYER_H, 0.055);
-    const strutMat = new THREE.MeshStandardMaterial({
-      color: 0x334155,
-      roughness: 0.4,
-      metalness: 0.72,
-    });
-    for (let i = 0; i < 4; i++) {
-      const ang = (i * Math.PI) / 2;
-      const strut = new THREE.Mesh(strutGeo, strutMat);
-      strut.position.set(Math.cos(ang) * (rMax + 0.08), (H * LAYER_H) / 2, Math.sin(ang) * (rMax + 0.08));
-      this.scene.add(strut);
-    }
+    // One slim height gauge off the back-left of the plinth.
+    const gaugeAng = -Math.PI * 0.78; // back-left
+    addHeightGauge(
+      group,
+      Math.cos(gaugeAng) * (rMax + 1.7),
+      Math.sin(gaugeAng) * (rMax + 1.7),
+      H * LAYER_H,
+    );
 
     this.world.createCollider(
       RAPIER.ColliderDesc.cuboid(32, 0.5, 32).setTranslation(0, -0.5, 0),

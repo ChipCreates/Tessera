@@ -16,6 +16,14 @@ import {
   type RenderPipeline,
 } from '../core/sceneSetup';
 import { MATERIAL_META, materialFor } from '../systems/textures';
+import {
+  addCornerBollards,
+  addGround,
+  addHeightGauge,
+  addRectPlinth,
+  plinthMaterial,
+} from '../systems/plinth';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { SFX } from '../../game/sound';
 import { actionForKey, getLiveBindings } from '../../game/bindings';
 
@@ -123,7 +131,8 @@ export class BlastScene implements GeoScene {
   private lastY = 0;
   private pinch = new PinchTracker();
   private raycaster = new THREE.Raycaster();
-  private cubeGeo = new THREE.BoxGeometry(0.93, 0.93, 0.93);
+  // Beveled solid blocks (Jenga feel), shared by tray/ghost/placed.
+  private cubeGeo = new RoundedBoxGeometry(0.94, 0.94, 0.94, 3, 0.07);
   private abort = new AbortController();
   private resizeObserver: ResizeObserver;
   private loopId = 0;
@@ -162,9 +171,9 @@ export class BlastScene implements GeoScene {
     if (arenaShape === 'pyramid') {
       this.rig.setDefaults(0.55, 0.62, 27, 4.6);
     } else if (isLandscape) {
-      this.rig.setDefaults(0.46, 0.48, 47, 10);
+      this.rig.setDefaults(0.46, 0.48, 38, 8);
     } else {
-      this.rig.setDefaults(0.5, 0.5, 43, 10);
+      this.rig.setDefaults(0.5, 0.5, 36, 8);
     }
 
     this.scene.background = new THREE.Color(0x070b14);
@@ -182,7 +191,7 @@ export class BlastScene implements GeoScene {
     const sun = new THREE.DirectionalLight(0xfff1dc, 2.0);
     sun.position.set(-16, 36, 14);
     sun.castShadow = !this.pipeline.isSoftwareGl;
-    sun.shadow.mapSize.set(1024, 1024);
+    sun.shadow.mapSize.set(this.pipeline.isSoftwareGl ? 1024 : 2048, this.pipeline.isSoftwareGl ? 1024 : 2048);
     sun.shadow.bias = -0.0005;
     sun.shadow.normalBias = 0.02;
     Object.assign(sun.shadow.camera, { left: -14, right: 14, top: 26, bottom: -8 });
@@ -318,28 +327,47 @@ export class BlastScene implements GeoScene {
         const mesh = obj as THREE.Mesh;
         mesh.geometry?.dispose();
         const mat = mesh.material as THREE.Material | THREE.Material[] | undefined;
-        if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
-        else mat?.dispose();
+        const mats = Array.isArray(mat) ? mat : mat ? [mat] : [];
+        for (const m of mats) {
+          const std = m as THREE.MeshStandardMaterial;
+          std.map?.dispose();
+          std.normalMap?.dispose();
+          std.bumpMap?.dispose();
+          std.roughnessMap?.dispose();
+          m.dispose();
+        }
       });
     }
     this.frameGroup = new THREE.Group();
     this.scene.add(this.frameGroup);
-    // Grounded base plinth
-    const base = new THREE.Mesh(
-      new THREE.BoxGeometry(this.W + 0.5, 0.36, this.D + 0.5),
-      new THREE.MeshPhysicalMaterial({
-        color: 0x0e1624,
-        roughness: 0.28,
-        metalness: 0.6,
-        clearcoat: 0.45,
-        envMapIntensity: 1.1,
-      }),
-    );
-    base.position.y = -0.18;
-    base.receiveShadow = true;
-    this.frameGroup.add(base);
 
-    // Crisp rectangular grid lines matching exact this.W x this.D cell footprint
+    // Solid stepped plinth + ground (Chip: Tetris meets Jenga — build a
+    // tower of odd-shaped pieces on a table, not inside a wireframe cage).
+    addGround(this.frameGroup, Math.max(this.W, this.D) + 9);
+    addRectPlinth(this.frameGroup, this.W, this.D);
+
+    // Tray shelf in front of the plinth so the three pieces rest on wood.
+    const traySpread = this.W >= 12 ? 3.1 : 2.0;
+    const shelf = new THREE.Mesh(
+      new THREE.BoxGeometry(traySpread * 2 + 2.6, 0.28, 1.9),
+      plinthMaterial('wood', 0xa87c50, 2),
+    );
+    shelf.position.set(0, 0.18, this.D / 2 + 2.6);
+    shelf.castShadow = true;
+    shelf.receiveShadow = true;
+    this.frameGroup.add(shelf);
+    for (const sx of [-1, 1]) {
+      const leg = new THREE.Mesh(
+        new THREE.BoxGeometry(0.32, 1.35, 1.5),
+        plinthMaterial('stone', 0x2c333d, 1),
+      );
+      leg.position.set(sx * (traySpread + 0.9), -0.62, this.D / 2 + 2.6);
+      leg.castShadow = true;
+      leg.receiveShadow = true;
+      this.frameGroup.add(leg);
+    }
+
+    // Faint floor grid only — placement readability, not a cage.
     const minorVerts: number[] = [];
     const majorVerts: number[] = [];
     const halfW = this.W / 2;
@@ -347,91 +375,76 @@ export class BlastScene implements GeoScene {
     for (let x = 0; x <= this.W; x++) {
       const px = -halfW + x;
       const target = x === 0 || x === this.W || x === this.W / 2 ? majorVerts : minorVerts;
-      target.push(px, 0.02, -halfD, px, 0.02, halfD);
+      target.push(px, 0.015, -halfD, px, 0.015, halfD);
     }
     for (let z = 0; z <= this.D; z++) {
       const pz = -halfD + z;
       const target = z === 0 || z === this.D || z === this.D / 2 ? majorVerts : minorVerts;
-      target.push(-halfW, 0.02, pz, halfW, 0.02, pz);
+      target.push(-halfW, 0.015, pz, halfW, 0.015, pz);
     }
     const minorGeo = new THREE.BufferGeometry();
     minorGeo.setAttribute('position', new THREE.Float32BufferAttribute(minorVerts, 3));
-    this.frameGroup.add(new THREE.LineSegments(minorGeo, new THREE.LineBasicMaterial({ color: 0x223249 })));
-
+    this.frameGroup.add(
+      new THREE.LineSegments(
+        minorGeo,
+        new THREE.LineBasicMaterial({ color: 0x9db8d6, transparent: true, opacity: 0.14, depthWrite: false }),
+      ),
+    );
     const majorGeo = new THREE.BufferGeometry();
     majorGeo.setAttribute('position', new THREE.Float32BufferAttribute(majorVerts, 3));
-    this.frameGroup.add(new THREE.LineSegments(majorGeo, new THREE.LineBasicMaterial({ color: 0x38bdf8 })));
+    this.frameGroup.add(
+      new THREE.LineSegments(
+        majorGeo,
+        new THREE.LineBasicMaterial({ color: 0xd8b36a, transparent: true, opacity: 0.22, depthWrite: false }),
+      ),
+    );
 
     if (this.arenaShape === 'pyramid') {
-      // Stepped ziggurat terrace frames & 4 cardinal stairways.
-      // 4 tiers × 3 layers: a terrace ring at each tier base and top.
-      const tierColors = [0x38bdf8, 0x38bdf8, 0x818cf8, 0xf59e0b];
-      for (let t = 0; t < 4; t++) {
-        const side = this.W - t * 2;
-        const edges = new THREE.EdgesGeometry(
-          new THREE.BoxGeometry(side + 0.08, 3, side + 0.08),
-        );
-        const ring = new THREE.LineSegments(
-          edges,
-          new THREE.LineBasicMaterial({
-            color: tierColors[t],
-            transparent: true,
-            opacity: t === 3 ? 0.85 : 0.42 + t * 0.12,
-          }),
-        );
-        ring.position.y = t * 3 + 1.5;
-        this.frameGroup.add(ring);
-      }
-
-      const stairMat = new THREE.MeshStandardMaterial({
-        color: 0x1e293b,
-        roughness: 0.45,
-        metalness: 0.55,
-      });
-      const stepGeo = new THREE.BoxGeometry(1.1, 0.42, 0.45);
-      for (let dir = 0; dir < 4; dir++) {
-        const stairGroup = new THREE.Group();
-        for (let s = 0; s < 18; s++) {
-          const step = new THREE.Mesh(stepGeo, stairMat);
-          step.position.set(0, s * 0.66 + 0.2, this.W / 2 + 0.42 - s * 0.17);
-          stairGroup.add(step);
+      // Solid stepped terraces: a stone ledge ring at each tier top,
+      // so the ziggurat reads as built
+      // stonework the pieces stack inside — no wireframe rings/stairs.
+      for (let t = 1; t <= 3; t++) {
+        const inner = this.W - t * 2; // playable side above this ledge (2 at cap)
+        const outer = inner + 2;
+        const topY = t * 3;
+        const ledgeMat = plinthMaterial('stone', t % 2 ? 0x424b57 : 0x39424e, 2);
+                const half = (outer - inner) / 2; // 1-cell ledge
+        const slabs: Array<[number, number, number, number]> = [
+          [0, -(inner / 2 + half / 2), outer, half],
+          [0, inner / 2 + half / 2, outer, half],
+          [-(inner / 2 + half / 2), 0, half, inner],
+          [inner / 2 + half / 2, 0, half, inner],
+        ];
+        for (const [x, z, w, d] of slabs) {
+          const skirt = new THREE.Mesh(
+            new THREE.BoxGeometry(w === outer ? w : 0.22, 0.85, d === outer ? d : 0.22),
+            ledgeMat,
+          );
+          skirt.position.set(
+            x === 0 ? 0 : x + Math.sign(x) * (half / 2 - 0.11),
+            topY - 0.85,
+            z === 0 ? 0 : z + Math.sign(z) * (half / 2 - 0.11),
+          );
+          skirt.castShadow = true;
+          skirt.receiveShadow = true;
+          this.frameGroup.add(skirt);
+          const slab = new THREE.Mesh(new THREE.BoxGeometry(w, 0.44, d), ledgeMat);
+          slab.position.set(x, topY - 0.22, z);
+          slab.castShadow = true;
+          slab.receiveShadow = true;
+          this.frameGroup.add(slab);
         }
-        stairGroup.rotation.y = (dir * Math.PI) / 2;
-        this.frameGroup.add(stairGroup);
       }
     } else {
-      // Subtle vertical corner posts defining the playable cube volume
-      const postGeo = new THREE.BoxGeometry(0.06, this.maxLayers, 0.06);
-      const postMat = new THREE.MeshStandardMaterial({
-        color: 0x334155,
-        roughness: 0.4,
-        metalness: 0.7,
-      });
-      for (const sx of [-1, 1]) {
-        for (const sz of [-1, 1]) {
-          const post = new THREE.Mesh(postGeo, postMat);
-          post.position.set(sx * (this.W / 2 + 0.06), this.maxLayers / 2, sz * (this.D / 2 + 0.06));
-          this.frameGroup.add(post);
-        }
-      }
-
-      // Height rings every 6 layers + top ceiling ring, so the
-      // 24-layer volume reads as towering, not empty air.
-      for (let ry = 6; ry <= this.maxLayers; ry += 6) {
-        const edges = new THREE.EdgesGeometry(
-          new THREE.BoxGeometry(this.W + 0.12, 0.02, this.D + 0.12),
-        );
-        const ring = new THREE.LineSegments(
-          edges,
-          new THREE.LineBasicMaterial({
-            color: 0x38bdf8,
-            transparent: true,
-            opacity: ry === this.maxLayers ? 0.4 : 0.16,
-          }),
-        );
-        ring.position.y = ry;
-        this.frameGroup.add(ring);
-      }
+      // Cube: short corner bollards + one slim height gauge off the
+      // back-left corner. No posts, no rings, no cage.
+      addCornerBollards(this.frameGroup, this.W, this.D);
+      addHeightGauge(
+        this.frameGroup,
+        -(this.W / 2 + 1.35),
+        -(this.D / 2 + 1.35),
+        this.maxLayers,
+      );
     }
 
     // Physics floor so blasted debris bounces cleanly (built once;
@@ -602,9 +615,9 @@ export class BlastScene implements GeoScene {
     const ghostMat = new THREE.MeshStandardMaterial({
       color: valid ? 0x38bdf8 : 0xf43f5e,
       emissive: valid ? 0x38bdf8 : 0xf43f5e,
-      emissiveIntensity: 0.45,
+      emissiveIntensity: 0.6,
       transparent: true,
-      opacity: valid ? 0.36 : 0.28,
+      opacity: valid ? 0.44 : 0.3,
       depthWrite: false,
     });
 

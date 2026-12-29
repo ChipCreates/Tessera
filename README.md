@@ -82,7 +82,10 @@ kept), lazy-loaded behind the Blast/Tower/Geo menu items so Tessera's first
 paint stays light. Tessera is the first-class game; Geo is its sandbox.
 ChipCreates/geometric is retired/archived; its full history was imported
 (git subtree) before integration, so nothing was lost. The footer build
-marker ("merged build 2026-12-28 · 9:16") identifies the build.
+marker ("merged build 2026-12-28 · solid") identifies the build.
+Blast arenas are solid plinths (Tetris-meets-Jenga: odd-shaped pieces
+stacking into a tower on stone/wood, faint floor guides only, no
+wireframe cage).
 
 ## Stack
 
