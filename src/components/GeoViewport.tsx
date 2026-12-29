@@ -263,10 +263,15 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
     return () => window.clearInterval(id);
   }, [loading, error]);
 
+  const materialPoolKey = materialPool ? materialPool.join(',') : '';
+  const materialPoolRef = useRef(materialPool);
+  materialPoolRef.current = materialPool;
+
   useEffect(() => {
     const container = mountRef.current;
     if (!container) return;
 
+    const activePool = materialPoolRef.current;
     let cancelled = false;
     setLoading(true);
     setError(null);
@@ -292,8 +297,8 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
           };
           created =
             arenaShape === 'cylinder'
-              ? await CylinderBlastScene.create(container, goalPlanes, cbs, materialPool, featuredMaterial)
-              : await BlastScene.create(container, goalPlanes, cbs, arenaShape, isLandscape, materialPool, featuredMaterial);
+              ? await CylinderBlastScene.create(container, goalPlanes, cbs, activePool, featuredMaterial)
+              : await BlastScene.create(container, goalPlanes, cbs, arenaShape, isLandscape, activePool, featuredMaterial);
         } else if (mode === 'tower') {
           created = await TowerScene.create(container, targetMeters, baseSize, {
             onSnapshot: (s) => {
@@ -305,13 +310,13 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
             onWin: (h) => {
               cbRef.current.onTowerWin?.(h);
             },
-          }, materialPool, featuredMaterial);
+          }, activePool, featuredMaterial);
         } else {
           created = await PlaygroundScene.create(container, {
             onSnapshot: (s) => {
               if (!cancelled) setSandboxSnap(s);
             },
-          }, materialPool);
+          }, activePool);
         }
 
         if (cancelled) {
@@ -336,7 +341,7 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
       sceneRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, arenaShape, goalPlanes, targetMeters, baseSize, nonce, materialPool, featuredMaterial]);
+  }, [mode, arenaShape, goalPlanes, targetMeters, baseSize, nonce, materialPoolKey, featuredMaterial]);
 
   // Blast cube is orientation-aware (8×8×24 portrait / 12×8×24 landscape):
   // rotating resizes the live arena in place instead of remounting it.

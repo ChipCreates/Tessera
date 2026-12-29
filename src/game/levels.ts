@@ -71,11 +71,23 @@ export const MATERIAL_TRAIT: Record<MaterialName, string> = {
   ceramic: 'hard, glazed, slippery',
   energy: 'feather-light and glowing',
 };
+const SOLID_ONLY_POOL: MaterialName[] = ['solid'];
+const FULL_SANDBOX_POOL: MaterialName[] = ['solid', ...MATERIAL_ORDER];
+const LEVEL_POOL_CACHE = new Map<number, MaterialName[]>();
+const GEO_POOL_CACHE = new Map<number, MaterialName[]>();
+
 /** Blast/Tower levels 1-3 are solid pieces; each level from 4 adds one
- *  material (Wood L4 … Energy L10); 11-12 run the full library. */
+ *  material (Wood L4 … Energy L10); 11-12 run the full library.
+ *  Returns a stable cached array reference so React effects don't remount scenes. */
 export function materialPoolForLevel(level: number): MaterialName[] {
-  if (level <= 3) return ['solid'];
-  return MATERIAL_ORDER.slice(0, Math.min(MATERIAL_ORDER.length, level - 3));
+  if (level <= 3) return SOLID_ONLY_POOL;
+  const count = Math.min(MATERIAL_ORDER.length, level - 3);
+  let cached = LEVEL_POOL_CACHE.get(count);
+  if (!cached) {
+    cached = MATERIAL_ORDER.slice(0, count);
+    LEVEL_POOL_CACHE.set(count, cached);
+  }
+  return cached;
 }
 export function newMaterialForLevel(level: number): MaterialName | null {
   return level >= 4 && level <= 10 ? MATERIAL_ORDER[level - 4] : null;
@@ -89,9 +101,15 @@ export function materialNoteForLevel(level: number): string {
 /** Geo challenges ramp faster (mass goals need real density early);
  *  Free Play (null) is the full sandbox library. */
 export function materialPoolForGeoChallenge(id: number | null): MaterialName[] {
-  if (id === null) return ['solid', ...MATERIAL_ORDER];
-  if (id <= 1) return ['solid'];
-  return MATERIAL_ORDER.slice(0, Math.min(MATERIAL_ORDER.length, id));
+  if (id === null) return FULL_SANDBOX_POOL;
+  if (id <= 1) return SOLID_ONLY_POOL;
+  const count = Math.min(MATERIAL_ORDER.length, id);
+  let cached = GEO_POOL_CACHE.get(count);
+  if (!cached) {
+    cached = MATERIAL_ORDER.slice(0, count);
+    GEO_POOL_CACHE.set(count, cached);
+  }
+  return cached;
 }
 export function newMaterialForGeoChallenge(id: number | null): MaterialName | null {
   if (id === null || id < 2 || id > 7) return null;

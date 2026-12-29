@@ -41,5 +41,10 @@ describe('segment levels', () => {
     expect(materialPoolForGeoChallenge(null)).toContain('energy');
     expect(materialPoolForCampaignStage(4)).toEqual(['solid']);
     expect(materialPoolForCampaignStage(7)).toEqual(['wood']);
+    // Stable array identity prevents GeoViewport effect from remounting 3D scenes on re-render
+    expect(materialPoolForLevel(1)).toBe(materialPoolForLevel(2));
+    expect(materialPoolForLevel(7)).toBe(materialPoolForLevel(7));
+    expect(materialPoolForGeoChallenge(null)).toBe(materialPoolForGeoChallenge(null));
+    expect(materialPoolForGeoChallenge(3)).toBe(materialPoolForGeoChallenge(3));
   });
 });

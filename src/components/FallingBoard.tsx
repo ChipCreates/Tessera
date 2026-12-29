@@ -625,9 +625,12 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
     setCanHold(false);
   }, [drawPiece]);
 
-  // Gravity loop
+  // Gravity loop — depend on hasActive (boolean), not the active piece
+  // object, so horizontal moves, soft drops, and rotations never reset the
+  // gravity interval back to zero.
+  const hasActive = active !== null;
   useEffect(() => {
-    if (phase !== 'playing' || !active || clearingRows.length > 0 || widening) return;
+    if (phase !== 'playing' || !hasActive || clearingRows.length > 0 || widening) return;
     const interval = getDropInterval(level);
     const timer = setInterval(() => {
       const { board: b, active: act, phase: p, clearingRows: cr, widening: wd } = stateRef.current;
@@ -646,7 +649,7 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
       }
     }, interval);
     return () => clearInterval(timer);
-  }, [phase, level, active, clearingRows.length, widening, lockPiece]);
+  }, [phase, level, hasActive, clearingRows.length, widening, lockPiece]);
 
   useEffect(
     () => () => {

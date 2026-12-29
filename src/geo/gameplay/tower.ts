@@ -10,6 +10,7 @@ import {
   type RenderPipeline,
 } from '../core/sceneSetup';
 import { Blocks, createBlockPreviewGeometry } from '../systems/blocks';
+import { blockTopY, isBlockSettled } from './towerMath';
 import { MATERIAL_META } from '../systems/textures';
 import { SFX } from '../../game/sound';
 import { actionForKey, getLiveBindings } from '../../game/bindings';
@@ -82,6 +83,7 @@ export class TowerScene implements GeoScene {
   private loopIsTimeout = false;
   private disposed = false;
   private lastEmitTime = 0;
+  private simTime = 0;
 
   private constructor(
     private container: HTMLElement,
@@ -257,17 +259,26 @@ export class TowerScene implements GeoScene {
     mat.emissive.set(tint);
   }
 
-  private towerHeight(): number {
-    let top = 0;
+  private towerMetrics(): { settledHeight: number; spawnTopHeight: number } {
+    let settledHeight = 0;
+    let spawnTopHeight = 0;
     const bound = this.baseHalf + 1.5;
     for (const b of this.blocks.list) {
       const p = b.body.translation();
       if (Math.abs(p.x) < bound && Math.abs(p.z) < bound && p.y > 0) {
-        const halfH = b.kind === 'beam' ? 1.3 : b.kind === 'plank' ? 0.14 : 0.55;
-        top = Math.max(top, p.y + halfH);
+        const top = blockTopY(b.kind, p.y, b.body.rotation());
+        spawnTopHeight = Math.max(spawnTopHeight, top);
+        const spawnedAt = (b.mesh.userData.spawnedAt as number | undefined) ?? 0;
+        if (isBlockSettled(b.body.linvel(), b.body.angvel(), this.simTime - spawnedAt)) {
+          settledHeight = Math.max(settledHeight, top);
+        }
       }
     }
-    return top;
+    return { settledHeight, spawnTopHeight };
+  }
+
+  private towerHeight(): number {
+    return this.towerMetrics().settledHeight;
   }
 
   public selectTray(index: number): void {
@@ -282,15 +293,17 @@ export class TowerScene implements GeoScene {
     if (this.won) return;
     const piece = this.tray[this.selected];
     if (!piece) return;
-    const height = Math.max(this.towerHeight(), 0.8);
-    this.blocks.spawn(
+    const { settledHeight, spawnTopHeight } = this.towerMetrics();
+    const dropBase = Math.max(spawnTopHeight, 0.8);
+    const spawned = this.blocks.spawn(
       piece.shape,
-      new THREE.Vector3(this.hover.x, height + 2.1, this.hover.z),
+      new THREE.Vector3(this.hover.x, dropBase + 2.1, this.hover.z),
       piece.material,
       1.0,
       true,
       this.pieceQuat,
     );
+    spawned.mesh.userData.spawnedAt = this.simTime;
     SFX.towerDrop();
     this.tray.splice(this.selected, 1);
     if (this.tray.length === 0) this.dealTray();
@@ -299,7 +312,7 @@ export class TowerScene implements GeoScene {
     this.pieceQuat.identity();
     this.ghost.quaternion.identity();
     this.syncGhostShape();
-    this.emitSnapshot(this.towerHeight(), true);
+    this.emitSnapshot(settledHeight, true);
   }
 
   public rotateYaw(dir: 1 | -1 = 1): void {
@@ -633,6 +646,7 @@ export class TowerScene implements GeoScene {
     const tick = () => {
       if (this.disposed) return;
       const dt = Math.min(this.clock.getDelta(), 1 / 30);
+      this.simTime += dt;
       this.rig.step(dt);
 
       if (this.aimVelX !== 0 || this.aimVelY !== 0) {
@@ -660,14 +674,14 @@ export class TowerScene implements GeoScene {
       this.world.step();
       this.blocks.sync();
 
-      const height = this.towerHeight();
+      const { settledHeight: height, spawnTopHeight } = this.towerMetrics();
       if (height > this.best + 0.05) {
         this.best = height;
         this.callbacks.onBestHeight?.(height);
       }
 
       this.heightLine.position.y = height;
-      const ghostY = Math.max(height, 0.8) + 2.1;
+      const ghostY = Math.max(spawnTopHeight, 0.8) + 2.1;
       this.ghost.visible = !this.won;
       this.dropGuide.visible = !this.won;
       this.ghost.position.set(this.hover.x, ghostY, this.hover.z);
