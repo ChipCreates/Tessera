@@ -231,7 +231,16 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
   useEffect(() => {
     if (mode !== 'playground' || !geoChallenge || !sandboxSnap) return;
     if (challengeDoneRef.current === geoChallenge.id) return;
-    if (geoChallengeMet(geoChallenge, sandboxSnap.bodies, sandboxSnap.totalMass)) {
+    if (
+      geoChallengeMet(geoChallenge, {
+        bodies: sandboxSnap.bodies,
+        totalMass: sandboxSnap.totalMass,
+        settledHeight: sandboxSnap.settledHeight,
+        distinctMaterials: sandboxSnap.distinctMaterials,
+        maxColumnMaterials: sandboxSnap.maxColumnMaterials,
+        bridgeDetected: sandboxSnap.bridgeDetected,
+      })
+    ) {
       challengeDoneRef.current = geoChallenge.id;
       onGeoChallengeComplete?.(geoChallenge.id);
     }
@@ -791,7 +800,7 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
                 <>
                   <span className="text-slate-600">·</span>
                   <span className="font-mono-num text-slate-300 whitespace-nowrap">
-                    {sandboxSnap.bodies} bodies · {sandboxSnap.totalMass.toFixed(0)} kg
+                    {sandboxSnap.settledHeight.toFixed(1)}m · {sandboxSnap.distinctMaterials} mat · {sandboxSnap.bodies} bodies · {sandboxSnap.totalMass.toFixed(0)} kg
                   </span>
                 </>
               )}
@@ -1399,9 +1408,12 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
             {mode === 'playground' && sandboxSnap && (
               <div className="surface-dock rounded-xl px-3 py-2 flex items-center justify-between gap-3">
                 <div className="text-[11px] font-medium text-sky-400">Geo Sandbox</div>
-                <div className="flex items-center gap-3 text-xs font-mono-num shrink-0">
+                <div className="flex items-center gap-2.5 text-[11px] font-mono-num shrink-0">
                   <div>
-                    <span className="text-slate-400 mr-1">Bodies</span>
+                    <span className="font-semibold text-emerald-300">{sandboxSnap.settledHeight.toFixed(1)}m</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 mr-0.5">Bodies</span>
                     <span className="font-semibold text-white">{sandboxSnap.bodies}</span>
                   </div>
                   <div>

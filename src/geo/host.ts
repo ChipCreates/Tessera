@@ -76,6 +76,10 @@ export interface PlaygroundSnapshot {
   bodies: number;
   totalMass: number;
   neon: boolean;
+  settledHeight: number;
+  distinctMaterials: number;
+  maxColumnMaterials: number;
+  bridgeDetected: boolean;
 }
 
 export interface GeoScene {

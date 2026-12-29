@@ -64,7 +64,7 @@ const NAV_ITEMS: Array<{ key: AppSection; label: string }> = [
 ];
 
 /** Visible build marker so a merged build is never mistaken for a stale one. */
-export const BUILD_MARKER = 'merged build 2026-12-29 · classic-srs';
+export const BUILD_MARKER = 'merged build 2026-12-29 · geo-audio';
 
 const SectionLoading: React.FC<{ label: string }> = ({ label }) => (
   <div className="w-full h-full flex items-center justify-center bg-[#070b14] text-slate-300">
@@ -223,6 +223,13 @@ export default function App() {
     setLiveBindings(bindings);
     storageSet(STORAGE_KEY_SETTINGS, { muted, ghostMode, bindings, musicOn, musicVolume, dasMs, arrMs });
   }, [muted, ghostMode, bindings, musicOn, musicVolume, dasMs, arrMs]);
+
+  // Sync music BPM gently with active section/level; reset to base tempo in menus/Geo sandbox.
+  useEffect(() => {
+    if (section === 'blast') MUSIC.setLevel(Math.min(10, blastLevel));
+    else if (section === 'tower') MUSIC.setLevel(Math.min(10, towerLevel));
+    else if (section === 'geo') MUSIC.setLevel(1);
+  }, [section, blastLevel, towerLevel]);
 
   // Music starts on first user gesture (autoplay policy), then loops.
   useEffect(() => {

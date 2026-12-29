@@ -26,24 +26,53 @@ export const TOWER_LEVELS: TowerLevel[] = TOWER_NAMES.map((name, i) => ({
   baseSize: Math.max(5.2, 8.8 - i * 0.5),
 }));
 
-export interface GeoChallenge { id: number; title: string; objective: string; goalBodies?: number; goalMass?: number }
+export interface GeoChallenge {
+  id: number;
+  title: string;
+  objective: string;
+  goalHeight?: number;
+  goalMass?: number;
+  maxBodies?: number;
+  minMaterials?: number;
+  minColumnMaterials?: number;
+  requireBridge?: boolean;
+}
 export const GEO_CHALLENGES: GeoChallenge[] = [
-  { id: 1, title: 'First Stack', objective: 'Spawn 12 bodies in the sandbox', goalBodies: 12 },
-  { id: 2, title: 'Ballast', objective: 'Reach 30 kg total mass (stone & steel help)', goalMass: 30 },
-  { id: 3, title: 'Crowded Deck', objective: 'Spawn 20 bodies', goalBodies: 20 },
-  { id: 4, title: 'Heavy Harbor', objective: 'Reach 60 kg total mass', goalMass: 60 },
-  { id: 5, title: 'Block Party', objective: 'Spawn 28 bodies', goalBodies: 28 },
-  { id: 6, title: 'Iron Tide', objective: 'Reach 110 kg total mass', goalMass: 110 },
-  { id: 7, title: 'Avalanche', objective: 'Spawn 40 bodies', goalBodies: 40 },
-  { id: 8, title: 'Leviathan', objective: 'Reach 180 kg total mass', goalMass: 180 },
+  { id: 1, title: 'First Stack', objective: 'Stack settled blocks to at least 2.5 m height', goalHeight: 2.5 },
+  { id: 2, title: 'Heavy Base', objective: 'Reach 35 kg mass with at least 2 different materials', goalMass: 35, minMaterials: 2 },
+  { id: 3, title: 'Bridge Span', objective: 'Rest a Plank at y ≥ 1.0 m across two supporting blocks', requireBridge: true },
+  { id: 4, title: 'Minimalist Spire', objective: 'Reach 4.0 m settled height using 6 blocks or fewer', goalHeight: 4.0, maxBodies: 6 },
+  { id: 5, title: 'Material Trio', objective: 'Stack 3+ distinct materials in one column (≥ 2.5 m)', goalHeight: 2.5, minColumnMaterials: 3 },
+  { id: 6, title: 'Counterweight', objective: 'Reach 5.0 m settled height with at least 60 kg mass', goalHeight: 5.0, goalMass: 60 },
+  { id: 7, title: 'Precision Tower', objective: 'Reach 6.0 m settled height using 10 blocks or fewer', goalHeight: 6.0, maxBodies: 10 },
+  { id: 8, title: 'Harbor Monument', objective: 'Reach 7.5 m settled height using at least 5 materials', goalHeight: 7.5, minMaterials: 5 },
 ];
+
+export interface GeoChallengeMetrics {
+  bodies: number;
+  totalMass: number;
+  settledHeight?: number;
+  distinctMaterials?: number;
+  maxColumnMaterials?: number;
+  bridgeDetected?: boolean;
+}
 
 export const clampLevel = (n: number, max: number) => Math.max(1, Math.min(max, Math.floor(n) || 1));
 export const isUnlocked = (level: number, highest: number) => level <= Math.max(1, highest);
-export function geoChallengeMet(c: GeoChallenge, bodies: number, totalMass: number): boolean {
-  if (c.goalBodies !== undefined) return bodies >= c.goalBodies;
-  if (c.goalMass !== undefined) return totalMass >= c.goalMass;
-  return false;
+export function geoChallengeMet(
+  c: GeoChallenge,
+  metrics: GeoChallengeMetrics,
+): boolean {
+  const height = metrics.settledHeight ?? 0;
+  const materials = metrics.distinctMaterials ?? 0;
+  const colMats = metrics.maxColumnMaterials ?? 0;
+  if (c.goalHeight !== undefined && height < c.goalHeight) return false;
+  if (c.goalMass !== undefined && metrics.totalMass < c.goalMass) return false;
+  if (c.maxBodies !== undefined && metrics.bodies > c.maxBodies) return false;
+  if (c.minMaterials !== undefined && materials < c.minMaterials) return false;
+  if (c.minColumnMaterials !== undefined && colMats < c.minColumnMaterials) return false;
+  if (c.requireBridge && !metrics.bridgeDetected) return false;
+  return true;
 }
 
 // Material progression (Chip, 2026-12-28: "solid pieces at first, then

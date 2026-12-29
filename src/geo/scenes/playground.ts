@@ -11,6 +11,7 @@ import {
 } from '../core/sceneSetup';
 import { ARENA_HALF, buildArena } from '../systems/arena';
 import { Blocks } from '../systems/blocks';
+import { blockTopY, isBlockSettled } from '../gameplay/towerMath';
 import { SFX } from '../../game/sound';
 import { actionForKey, getLiveBindings } from '../../game/bindings';
 
@@ -59,6 +60,7 @@ export class PlaygroundScene implements GeoScene {
   private loopId = 0;
   private loopIsTimeout = false;
   private disposed = false;
+  private lastEmitTime = 0;
 
   private constructor(
     private container: HTMLElement,
@@ -212,11 +214,81 @@ export class PlaygroundScene implements GeoScene {
     return this.rig.getYawDegrees();
   }
 
-  private emitSnapshot(): void {
+  private emitSnapshot(force = true): void {
+    const now = performance.now();
+    if (!force && now - this.lastEmitTime < 150) return;
+    this.lastEmitTime = now;
+
+    const list = this.blocks.list;
+    const distinctMats = new Set<MaterialName>();
+    let settledHeight = 0;
+    const settledBlocks: Array<{
+      kind: BlockKind;
+      material: MaterialName;
+      x: number;
+      y: number;
+      z: number;
+      top: number;
+    }> = [];
+
+    for (const b of list) {
+      distinctMats.add(b.material);
+      const p = b.body.translation();
+      if (isBlockSettled(b.body.linvel(), b.body.angvel(), 1.0)) {
+        const top = blockTopY(b.kind, p.y, b.body.rotation());
+        settledHeight = Math.max(settledHeight, top);
+        settledBlocks.push({
+          kind: b.kind,
+          material: b.material,
+          x: p.x,
+          y: p.y,
+          z: p.z,
+          top,
+        });
+      }
+    }
+
+    // Max distinct materials stacked within a single vertical column (radius 1.15m)
+    let maxColumnMaterials = 0;
+    for (const anchor of settledBlocks) {
+      const col = new Set<MaterialName>();
+      for (const other of settledBlocks) {
+        if (Math.hypot(other.x - anchor.x, other.z - anchor.z) <= 1.15) {
+          col.add(other.material);
+        }
+      }
+      if (col.size > maxColumnMaterials) maxColumnMaterials = col.size;
+    }
+
+    // Bridge detection: a settled plank elevated >= 1.0m supported by blocks on left & right
+    let bridgeDetected = false;
+    for (const b of settledBlocks) {
+      if (b.kind !== 'plank' || b.y < 1.0) continue;
+      let supportLeft = false;
+      let supportRight = false;
+      for (const s of settledBlocks) {
+        if (s === b || s.y >= b.y - 0.15) continue;
+        const dz = Math.abs(s.z - b.z);
+        const dx = s.x - b.x;
+        if (dz <= 1.1 && Math.abs(s.top - (b.y - 0.14)) <= 0.45) {
+          if (dx <= -0.25 && dx >= -1.6) supportLeft = true;
+          if (dx >= 0.25 && dx <= 1.6) supportRight = true;
+        }
+      }
+      if (supportLeft && supportRight) {
+        bridgeDetected = true;
+        break;
+      }
+    }
+
     this.callbacks.onSnapshot({
       bodies: this.blocks.count,
       totalMass: this.blocks.totalMass,
       neon: this.neon,
+      settledHeight,
+      distinctMaterials: distinctMats.size,
+      maxColumnMaterials,
+      bridgeDetected,
     });
   }
 
@@ -385,6 +457,7 @@ export class PlaygroundScene implements GeoScene {
       this.world.timestep = dt;
       this.world.step();
       this.blocks.sync();
+      this.emitSnapshot(false);
       this.pipeline.render(this.scene, this.rig.camera);
 
       scheduleNextFrame(
