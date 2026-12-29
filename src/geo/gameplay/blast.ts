@@ -27,6 +27,14 @@ import {
   findHighlightLayer,
   lowestIncompleteLayer,
 } from './blastMath';
+import {
+  allOrientations,
+  computeDropHeight,
+  normalizeCells,
+  rotateCellsAround,
+  shapeKeyCells,
+  type TipAxis,
+} from './blastEngine';
 
 /**
  * BLAST 3D — Cube arena dimensions are orientation-aware (Chip,
@@ -544,31 +552,20 @@ export class BlastScene implements GeoScene {
   }
 
   private dropHeight(cells: Cell[], gx: number, gz: number): number | null {
-    for (const [cx, , cz] of cells) {
-      if (gx + cx < 0 || gx + cx >= this.W || gz + cz < 0 || gz + cz >= this.D) return null;
-    }
-    let landY = 0;
-    for (const [cx, cy, cz] of cells) {
-      let colTop = 0;
-      for (let y = this.maxLayers - 1; y >= 0; y--) {
-        if (this.grid[y][gx + cx][gz + cz]) {
-          colTop = y + 1;
-          break;
-        }
-      }
-      landY = Math.max(landY, colTop - cy);
-    }
-    for (const [cx, cy, cz] of cells) {
-      const ty = landY + cy;
-      if (ty < 0 || ty >= this.maxLayers) return null;
-      if (!this.isPyramidTierCell(gx + cx, ty, gz + cz)) return null;
-      if (this.grid[ty][gx + cx][gz + cz]) return null;
-    }
-    return landY;
+    return computeDropHeight(
+      this.grid,
+      this.W,
+      this.D,
+      this.maxLayers,
+      cells,
+      gx,
+      gz,
+      (x, y, z) => this.isPyramidTierCell(x, y, z),
+    );
   }
 
   private canFitAnywhere(cells: Cell[]): boolean {
-    for (const orient of orientations(cells)) {
+    for (const orient of allOrientations(cells)) {
       for (let x = 0; x < this.W; x++) {
         for (let z = 0; z < this.D; z++) {
           if (this.dropHeight(orient, x, z) !== null) return true;
@@ -588,10 +585,13 @@ export class BlastScene implements GeoScene {
   }
 
   private updateGhost(): void {
+    const oldMat = this.ghost.userData.sharedMat as THREE.Material | undefined;
     while (this.ghost.children.length > 0) {
-      const c = this.ghost.children[0] as THREE.Mesh;
-      this.ghost.remove(c);
-      (c.material as THREE.Material).dispose();
+      this.ghost.remove(this.ghost.children[0]);
+    }
+    if (oldMat) {
+      oldMat.dispose();
+      this.ghost.userData.sharedMat = undefined;
     }
     const piece = this.tray[this.selected];
     if (!piece || piece.used || !this.hover || this.over || this.won) return;
@@ -600,6 +600,7 @@ export class BlastScene implements GeoScene {
     const valid = landY !== null;
     const baseY = landY ?? 0;
 
+    // Share one material across all cells of the ghost (zero per-cell cloning churn)
     const ghostMat = new THREE.MeshStandardMaterial({
       color: valid ? 0x38bdf8 : 0xf43f5e,
       emissive: valid ? 0x38bdf8 : 0xf43f5e,
@@ -608,17 +609,17 @@ export class BlastScene implements GeoScene {
       opacity: valid ? 0.44 : 0.3,
       depthWrite: false,
     });
+    this.ghost.userData.sharedMat = ghostMat;
 
     for (const [cx, cy, cz] of piece.cells) {
       const tx = this.hover.x + cx;
       const tz = this.hover.z + cz;
       const ty = baseY + cy;
       if (tx < 0 || tx >= this.W || tz < 0 || tz >= this.D || ty >= this.maxLayers) continue;
-      const m = new THREE.Mesh(this.cubeGeo, ghostMat.clone());
+      const m = new THREE.Mesh(this.cubeGeo, ghostMat);
       m.position.copy(this.worldPos(tx, ty, tz));
       this.ghost.add(m);
     }
-    ghostMat.dispose();
   }
 
   public selectTray(index: number): void {
@@ -1388,57 +1389,11 @@ export class BlastScene implements GeoScene {
     this.missingMarkerGeo.dispose();
     this.missingMarkerMat.dispose();
     this.xrayMat.dispose();
+    (this.ghost.userData.sharedMat as THREE.Material | undefined)?.dispose();
     this.pipeline.dispose();
     this.world.free();
   }
 }
 
-type TipAxis = 'x' | '-x' | 'z' | '-z';
-
-function rotateCellsAround(cells: Cell[], axis: TipAxis, dir: 1 | -1): Cell[] {
-  const effective = axis.startsWith('-') ? -dir : dir;
-  const isX = axis === 'x' || axis === '-x';
-  const out = cells.map(([x, y, z]): Cell => {
-    if (isX) return effective > 0 ? [x, -z, y] : [x, z, -y];
-    return effective > 0 ? [-y, x, z] : [y, -x, z];
-  });
-  normalize(out);
-  return out;
-}
-
-function shapeKey(cells: Cell[]): string {
-  const copy = cells.map((c) => [...c] as Cell);
-  normalize(copy);
-  return copy.map((c) => c.join(',')).sort().join(';');
-}
-
-function normalize(cells: Cell[]): void {
-  const minX = Math.min(...cells.map((c) => c[0]));
-  const minY = Math.min(...cells.map((c) => c[1]));
-  const minZ = Math.min(...cells.map((c) => c[2]));
-  for (const c of cells) {
-    c[0] -= minX;
-    c[1] -= minY;
-    c[2] -= minZ;
-  }
-}
-
-function orientations(cells: Cell[]): Cell[][] {
-  const seen = new Set<string>();
-  const out: Cell[][] = [];
-  let current = cells.map((c) => [...c] as Cell);
-  for (let i = 0; i < 4; i++) {
-    for (let j = 0; j < 4; j++) {
-      const copy = current.map((c) => [...c] as Cell);
-      normalize(copy);
-      const key = copy.map((c) => c.join(',')).sort().join(';');
-      if (!seen.has(key)) {
-        seen.add(key);
-        out.push(copy);
-      }
-      current = current.map(([x, y, z]): Cell => [x, -z, y]);
-    }
-    current = current.map(([x, y, z]): Cell => [z, y, -x]);
-  }
-  return out;
-}
+const normalize = normalizeCells;
+const shapeKey = shapeKeyCells;

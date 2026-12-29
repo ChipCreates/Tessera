@@ -165,3 +165,23 @@ export const MATERIAL_META: Record<
   ceramic:{ label: 'Ceramic',swatch: '#d97b54', densityHint: 'Glazed · Slippery' },
   energy: { label: 'Energy', swatch: '#22d3ee', densityHint: 'Feather · Glow' },
 };
+
+function disposeMat(mat: THREE.MeshPhysicalMaterial): void {
+  mat.map?.dispose();
+  mat.normalMap?.dispose();
+  mat.bumpMap?.dispose();
+  mat.roughnessMap?.dispose();
+  mat.emissiveMap?.dispose();
+  mat.dispose();
+}
+
+/**
+ * Dispose all cached materials & textures before WebGL context loss so the
+ * next pipeline creates fresh GPU handles bound to its own context.
+ */
+export function disposeMaterialCache(): void {
+  for (const mat of cache.values()) disposeMat(mat);
+  cache.clear();
+  for (const mat of solidCache.values()) disposeMat(mat);
+  solidCache.clear();
+}

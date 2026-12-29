@@ -6,8 +6,10 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { Quality } from './quality';
+import { disposeMaterialCache } from '../systems/textures';
 
 let cachedSoftwareGl: boolean | null = null;
+let activePipelines = 0;
 
 /** Detect software WebGL (SwiftShader, llvmpipe, WARP) once via GPU renderer string. */
 export function detectSoftwareGl(): boolean {
@@ -102,6 +104,7 @@ export function createRenderPipeline(
   let hdriEnvRT: THREE.WebGLRenderTarget | null = null;
   let hdriRawTex: THREE.Texture | null = null;
   let disposed = false;
+  activePipelines += 1;
 
   new RGBELoader().load(
     `${import.meta.env.BASE_URL}env/harbor_sky_1k.hdr`,
@@ -192,11 +195,16 @@ export function createRenderPipeline(
       composer?.setSize(safeW, safeH);
     },
     dispose: () => {
+      if (disposed) return;
       disposed = true;
       fallbackEnvRT.dispose();
       hdriEnvRT?.dispose();
       hdriRawTex?.dispose();
       composer?.dispose?.();
+      activePipelines = Math.max(0, activePipelines - 1);
+      if (activePipelines === 0) {
+        disposeMaterialCache();
+      }
       renderer.dispose();
       // Actually release the WebGL context: renderer.dispose() alone keeps
       // it alive, and every Blast/Tower/Geo mount creates a new one.

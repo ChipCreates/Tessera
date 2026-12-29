@@ -46,9 +46,11 @@ export class Quality {
     if (this.tier === "ultra") {
       this.renderer.setPixelRatio(Math.min(dpr, 2));
       this.setBloom(baseBloom);
+      this.restoreMaterials();
     } else if (this.tier === "high") {
       this.renderer.setPixelRatio(Math.min(dpr, 1.5));
       this.setBloom(baseBloom * 0.9);
+      this.restoreMaterials();
     } else {
       this.renderer.setPixelRatio(1);
       this.setBloom(0);
@@ -61,7 +63,10 @@ export class Quality {
         const mesh = obj as THREE.Mesh;
         const mat = mesh.material as THREE.MeshPhysicalMaterial | undefined;
         if (!mat || !("transmission" in mat)) return;
-        if (mat.transmission > 0) {
+        if (mat.transmission > 0 && mat.userData.baseTransmission === undefined) {
+          mat.userData.baseTransmission = mat.transmission;
+          mat.userData.baseOpacity = mat.opacity;
+          mat.userData.baseEnvMapIntensity = mat.envMapIntensity;
           mat.transmission = 0;
           mat.transparent = true;
           mat.opacity = 0.42;
@@ -75,6 +80,27 @@ export class Quality {
       });
     }
     this.options.applySize?.();
+  }
+
+  private restoreMaterials(): void {
+    this.scene.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      const mat = mesh.material as THREE.MeshPhysicalMaterial | undefined;
+      if (!mat || !("transmission" in mat)) return;
+      if (mat.userData.baseTransmission !== undefined) {
+        mat.transmission = mat.userData.baseTransmission;
+        mat.opacity = mat.userData.baseOpacity ?? 1;
+        mat.envMapIntensity = mat.userData.baseEnvMapIntensity ?? 1;
+        delete mat.userData.baseTransmission;
+        delete mat.userData.baseOpacity;
+        delete mat.userData.baseEnvMapIntensity;
+        mat.needsUpdate = true;
+      }
+      if (mat.userData.baseEmissive !== undefined) {
+        mat.emissiveIntensity = mat.userData.baseEmissive;
+        delete mat.userData.baseEmissive;
+      }
+    });
   }
 
   /** Call once per frame. Steps tier based on sustained FPS. */

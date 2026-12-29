@@ -1038,7 +1038,9 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
                     key={kind}
                     type="button"
                     onClick={() => sandboxScene?.spawnShape(kind)}
-                    className="btn-tactile rounded-lg h-8 px-1.5 text-[11px] font-medium text-slate-200 whitespace-nowrap"
+                    className={`btn-tactile rounded-lg h-8 px-1 font-medium text-slate-200 whitespace-nowrap ${
+                      isCompactHeight ? 'text-[10px]' : 'text-[11px]'
+                    }`}
                   >
                     + {label}
                   </button>
