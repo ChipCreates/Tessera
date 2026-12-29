@@ -21,7 +21,8 @@ import {
 import { CompassRose, EnvironmentSpinBar } from './CameraHud';
 import { UnifiedControlDock } from './UnifiedControlDock';
 import { KeyLegend } from './KeyLegend';
-import { ARENA_OPTIONS, BlastTrayIcon, SANDBOX_SHAPES } from './geo/TrayIcons';
+import { ARENA_OPTIONS, BlastTrayIcon } from './geo/TrayIcons';
+import { ShapePicker } from './geo/ShapePicker';
 import { GeoOverlays } from './geo/GeoOverlays';
 import { actionForKey, defaultBindings, keyLabel, type BindingMap } from '../game/bindings';
 import { useViewportLayout } from '../hooks/useViewportLayout';
@@ -907,50 +908,17 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
           {mode === 'playground' && (
             <div className="space-y-1.5">
               <div className="text-[10px] font-semibold tracking-wider uppercase text-slate-400">
-                Spawn Shapes
+                Spawn
               </div>
-              <div className="grid grid-cols-2 gap-1.5">
-                {SANDBOX_SHAPES.map(({ kind, label }) => (
-                  <button
-                    key={kind}
-                    type="button"
-                    onClick={() => sandboxScene?.spawnShape(kind)}
-                    className={`btn-tactile rounded-lg h-8 px-1 font-medium text-slate-200 whitespace-nowrap ${
-                      isCompactHeight ? 'text-[10px]' : 'text-[11px]'
-                    }`}
-                  >
-                    + {label}
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  onClick={() => sandboxScene?.spawnMixed()}
-                  className="btn-tactile rounded-lg h-8 px-1.5 text-[11px] font-semibold text-sky-300 whitespace-nowrap"
-                >
-                  +8 Mix
-                </button>
-                <button
-                  type="button"
-                  onClick={() => sandboxScene?.spawnEnergy()}
-                  className="col-span-2 btn-tactile rounded-lg h-8 px-1.5 text-[11px] font-semibold text-cyan-300 whitespace-nowrap"
-                >
-                  + Energy Block
-                </button>
-                <button
-                  type="button"
-                  onClick={() => sandboxScene?.spawnCrystal()}
-                  className="btn-tactile rounded-lg h-8 px-1.5 text-[11px] font-semibold text-purple-300 whitespace-nowrap"
-                >
-                  + Crystal
-                </button>
-                <button
-                  type="button"
-                  onClick={() => sandboxScene?.spawnBrass()}
-                  className="btn-tactile rounded-lg h-8 px-1.5 text-[11px] font-semibold text-amber-300 whitespace-nowrap"
-                >
-                  + Brass
-                </button>
-              </div>
+              <ShapePicker
+                compact={isCompactHeight}
+                placement="down"
+                onSpawnShape={(kind) => sandboxScene?.spawnShape(kind)}
+                onSpawnMixed={() => sandboxScene?.spawnMixed()}
+                onSpawnEnergy={() => sandboxScene?.spawnEnergy()}
+                onSpawnCrystal={() => sandboxScene?.spawnCrystal()}
+                onSpawnBrass={() => sandboxScene?.spawnBrass()}
+              />
             </div>
           )}
           {!isCompactHeight && <KeyLegend bindings={bindings} scope="geo" compact />}
@@ -1604,32 +1572,15 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
 
               {mode === 'playground' && sandboxSnap && (
                 <div className="pointer-events-auto surface-dock rounded-2xl px-2.5 py-2 w-full flex flex-col gap-2">
-                  <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-                    {SANDBOX_SHAPES.map(({ kind, label }) => (
-                      <button
-                        key={kind}
-                        type="button"
-                        onClick={() => sandboxScene?.spawnShape(kind)}
-                        className="btn-tactile rounded-xl h-10 px-3 text-xs font-medium text-slate-200 whitespace-nowrap shrink-0"
-                      >
-                        + {label}
-                      </button>
-                    ))}
-                    <button
-                      type="button"
-                      onClick={() => sandboxScene?.spawnMixed()}
-                      className="btn-tactile rounded-xl h-10 px-3 text-xs font-semibold text-sky-300 whitespace-nowrap shrink-0"
-                    >
-                      +8 Mixed
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => sandboxScene?.spawnEnergy()}
-                      className="btn-tactile rounded-xl h-10 px-3 text-xs font-semibold text-cyan-300 whitespace-nowrap shrink-0"
-                    >
-                      + Energy
-                    </button>
-                  </div>
+                  <ShapePicker
+                    compact
+                    placement="up"
+                    onSpawnShape={(kind) => sandboxScene?.spawnShape(kind)}
+                    onSpawnMixed={() => sandboxScene?.spawnMixed()}
+                    onSpawnEnergy={() => sandboxScene?.spawnEnergy()}
+                    onSpawnCrystal={() => sandboxScene?.spawnCrystal()}
+                    onSpawnBrass={() => sandboxScene?.spawnBrass()}
+                  />
 
                   <div className="flex items-center justify-between gap-1.5">
                     <button
