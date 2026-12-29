@@ -355,43 +355,43 @@ function createBrushedBrassMaps(): {
 export const CRYSTAL_PALETTE = [0x34d399, 0x38bdf8, 0xa855f7, 0xfb7185, 0xf59e0b, 0xf472b6];
 
 function createCrystalMaterial(isSoftwareGl: boolean, tint = 0xa855f7): THREE.MeshPhysicalMaterial {
+  // Use reliable physical alpha transparency + high clearcoat & HDRI specular
+  // so jewel crystals always look visibly translucent inside MSAA EffectComposer
+  // across both hardware GPUs and software WebGL.
   return new THREE.MeshPhysicalMaterial({
     color: new THREE.Color(tint),
     roughness: 0.04,
-    metalness: 0.02,
-    transmission: isSoftwareGl ? 0 : 0.9,
-    thickness: 1.6,
+    metalness: 0.05,
+    transmission: 0,
     ior: 1.58,
-    attenuationColor: new THREE.Color(tint),
-    attenuationDistance: 1.8,
     clearcoat: 1.0,
     clearcoatRoughness: 0.03,
-    specularIntensity: 1.15,
-    envMapIntensity: isSoftwareGl ? 2.2 : 1.9,
+    specularIntensity: 1.25,
+    envMapIntensity: isSoftwareGl ? 2.4 : 2.2,
     emissive: new THREE.Color(tint),
-    emissiveIntensity: isSoftwareGl ? 0.18 : 0.04,
-    transparent: isSoftwareGl,
-    opacity: isSoftwareGl ? 0.62 : 1.0,
+    emissiveIntensity: isSoftwareGl ? 0.16 : 0.1,
+    transparent: true,
+    opacity: 0.56,
+    depthWrite: false,
   });
 }
 
 function createGlassMaterial(isSoftwareGl: boolean): THREE.MeshPhysicalMaterial {
-  // Optical crystal glass (matching approved swatch #5)
+  // Optical crystal glass with reliable alpha transparency + crisp clearcoat
+  // rim reflections (never turns opaque/broken inside MSAA EffectComposer).
   return new THREE.MeshPhysicalMaterial({
-    color: new THREE.Color(isSoftwareGl ? 0xdbeafe : 0xffffff),
+    color: new THREE.Color(0xcceef7),
     roughness: 0.03,
-    metalness: 0.0,
-    transmission: isSoftwareGl ? 0 : 0.94,
-    thickness: 1.5,
+    metalness: 0.05,
+    transmission: 0,
     ior: 1.52,
-    attenuationColor: new THREE.Color(0xcceef7),
-    attenuationDistance: 3.0,
     clearcoat: 1.0,
-    clearcoatRoughness: 0.03,
-    specularIntensity: 1.0,
-    envMapIntensity: isSoftwareGl ? 2.4 : 1.9,
-    transparent: isSoftwareGl,
-    opacity: isSoftwareGl ? 0.38 : 1.0,
+    clearcoatRoughness: 0.02,
+    specularIntensity: 1.35,
+    envMapIntensity: isSoftwareGl ? 2.6 : 2.4,
+    transparent: true,
+    opacity: 0.32,
+    depthWrite: false,
   });
 }
 
