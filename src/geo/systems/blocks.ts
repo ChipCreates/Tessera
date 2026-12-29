@@ -298,29 +298,34 @@ function wedgeGeometry(s: number): THREE.BufferGeometry {
 }
 
 function lGeometry(s: number): THREE.BufferGeometry {
-  const foot = new RoundedBoxGeometry(1.8 * s, 0.6 * s, 0.9 * s, 3, 0.055 * s);
-  foot.translate(0, -0.6 * s, 0);
-  // Leg sits flush atop the foot (y = -0.3s..+0.9s) so foot & leg never overlap or Z-fight
-  const leg = new RoundedBoxGeometry(0.6 * s, 1.2 * s, 0.9 * s, 3, 0.055 * s);
-  leg.translate(-0.6 * s, 0.3 * s, 0);
-  return mergeGeometries([foot, leg]);
-}
+  // Single watertight extruded L-shape with chamfered bevels — eliminates every
+  // internal coplanar face & elbow Z-fighting seam that merged boxes produced.
+  const bv = 0.045 * s;
+  const shape = new THREE.Shape();
+  // Footprint matches colliders: x in [-0.9s, +0.9s], y in [-0.9s, +0.9s]
+  shape.moveTo(-0.9 * s + bv, -0.9 * s + bv);
+  shape.lineTo(0.9 * s - bv, -0.9 * s + bv);
+  shape.lineTo(0.9 * s - bv, -0.3 * s - bv);
+  shape.lineTo(-0.3 * s - bv, -0.3 * s - bv);
+  shape.lineTo(-0.3 * s - bv, 0.9 * s - bv);
+  shape.lineTo(-0.9 * s + bv, 0.9 * s - bv);
+  shape.closePath();
 
-function mergeGeometries(geos: THREE.BufferGeometry[]): THREE.BufferGeometry {
-  const pos: number[] = [];
-  const norm: number[] = [];
-  const uv: number[] = [];
-  for (const g of geos) {
-    const flat = g.toNonIndexed();
-    pos.push(...flat.getAttribute('position').array);
-    norm.push(...flat.getAttribute('normal').array);
-    uv.push(...flat.getAttribute('uv').array);
-    flat.dispose();
-    g.dispose();
+  const depth = 0.9 * s - bv * 2;
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth,
+    bevelEnabled: true,
+    bevelThickness: bv,
+    bevelSize: bv,
+    bevelSegments: 3,
+    curveSegments: 4,
+  });
+  geo.translate(0, 0, -depth / 2);
+  // Normalize UVs cleanly to block scale so PBR grain never stretches
+  const uv = geo.getAttribute('uv') as THREE.BufferAttribute;
+  for (let i = 0; i < uv.count; i++) {
+    uv.setXY(i, uv.getX(i) / s + 0.5, uv.getY(i) / s + 0.5);
   }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.setAttribute('normal', new THREE.Float32BufferAttribute(norm, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.computeVertexNormals();
   return geo;
 }

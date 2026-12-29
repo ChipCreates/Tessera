@@ -134,11 +134,16 @@ export function createRenderPipeline(
     },
   );
 
-  // Post-processing bloom on real GPUs; skip multi-pass composer on software WebGL.
+  // Post-processing bloom on real GPUs with MSAA render target so beveled
+  // edges stay silky smooth (plain EffectComposer bypasses canvas AA).
   let composer: EffectComposer | null = null;
   let bloom: UnrealBloomPass | null = null;
   if (!isSoftwareGl) {
-    composer = new EffectComposer(renderer);
+    const rt = new THREE.WebGLRenderTarget(width, height, {
+      type: THREE.HalfFloatType,
+      samples: 4,
+    });
+    composer = new EffectComposer(renderer, rt);
     composer.addPass(new RenderPass(scene, camera));
     bloom = new UnrealBloomPass(
       new THREE.Vector2(width, height),

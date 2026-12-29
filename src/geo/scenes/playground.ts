@@ -99,10 +99,13 @@ export class PlaygroundScene implements GeoScene {
     this.sun = new THREE.DirectionalLight(0xfff2dd, 2.2);
     this.sun.position.set(-12, 18, 8);
     this.sun.castShadow = !this.pipeline.isSoftwareGl;
-    this.sun.shadow.mapSize.set(1024, 1024);
-    this.sun.shadow.bias = -0.0004;
-    this.sun.shadow.normalBias = 0.02;
-    Object.assign(this.sun.shadow.camera, { left: -12, right: 12, top: 12, bottom: -12 });
+    this.sun.shadow.mapSize.set(
+      this.pipeline.isSoftwareGl ? 1024 : 2048,
+      this.pipeline.isSoftwareGl ? 1024 : 2048,
+    );
+    this.sun.shadow.bias = -0.00025;
+    this.sun.shadow.normalBias = 0.035;
+    Object.assign(this.sun.shadow.camera, { left: -10, right: 10, top: 10, bottom: -10 });
     this.scene.add(this.sun);
 
     const accentWarm = new THREE.PointLight(0xffb36b, 48, 38, 1.8);
@@ -201,9 +204,9 @@ export class PlaygroundScene implements GeoScene {
       this.hemi.intensity = 0.95;
       this.pipeline.setBloomStrength(0);
       if (gm) {
-        gm.color.set(0x1d293a);
-        gm.roughness = 0.92;
-        gm.metalness = 0.05;
+        gm.color.set(0xffffff);
+        gm.roughness = 0.86;
+        gm.metalness = 0.08;
       }
       this.pipeline.renderer.toneMappingExposure = 1.05;
       this.scene.background = this.skyTexture ?? new THREE.Color(0x0c1524);

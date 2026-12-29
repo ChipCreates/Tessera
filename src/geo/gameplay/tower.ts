@@ -141,9 +141,12 @@ export class TowerScene implements GeoScene {
     const sun = new THREE.DirectionalLight(0xfff1dc, 2.1);
     sun.position.set(-10, 18, 9);
     sun.castShadow = !this.pipeline.isSoftwareGl;
-    sun.shadow.mapSize.set(1024, 1024);
-    sun.shadow.bias = -0.0005;
-    sun.shadow.normalBias = 0.02;
+    sun.shadow.mapSize.set(
+      this.pipeline.isSoftwareGl ? 1024 : 2048,
+      this.pipeline.isSoftwareGl ? 1024 : 2048,
+    );
+    sun.shadow.bias = -0.00025;
+    sun.shadow.normalBias = 0.035;
     Object.assign(sun.shadow.camera, { left: -9, right: 9, top: 14, bottom: -4 });
     this.scene.add(sun);
 
