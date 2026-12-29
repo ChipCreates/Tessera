@@ -4,6 +4,28 @@
 const createSoundEngine = () => {
   let ctx: AudioContext | null = null;
   let globalMuted = false;
+  const sampleBuffers: Partial<Record<'drop' | 'rotate', AudioBuffer>> = {};
+  let loadingSamples = false;
+
+  const loadSamples = (ac: AudioContext) => {
+    if (loadingSamples) return;
+    loadingSamples = true;
+    const files: Array<['drop' | 'rotate', string]> = [
+      ['drop', `${import.meta.env.BASE_URL}sfx/drop_003.wav`],
+      ['rotate', `${import.meta.env.BASE_URL}sfx/switch_002.wav`],
+    ];
+    for (const [key, url] of files) {
+      fetch(url)
+        .then((r) => (r.ok ? r.arrayBuffer() : null))
+        .then((buf) => (buf ? ac.decodeAudioData(buf) : null))
+        .then((decoded) => {
+          if (decoded) sampleBuffers[key] = decoded;
+        })
+        .catch(() => {
+          // Synthesized fallback stays active if unavailable
+        });
+    }
+  };
 
   const ensure = () => {
     if (globalMuted) return null;
@@ -11,12 +33,35 @@ const createSoundEngine = () => {
       const AudioCtx =
         window.AudioContext ||
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (AudioCtx) ctx = new AudioCtx();
+      if (AudioCtx) {
+        ctx = new AudioCtx();
+        loadSamples(ctx);
+      }
     }
     if (ctx && ctx.state === 'suspended') {
       ctx.resume().catch(() => {});
     }
     return ctx;
+  };
+
+  const playSample = (key: 'drop' | 'rotate', gainVal: number, fallback: () => void) => {
+    try {
+      const ac = ensure();
+      const buf = sampleBuffers[key];
+      if (!ac || !buf) {
+        fallback();
+        return;
+      }
+      const src = ac.createBufferSource();
+      src.buffer = buf;
+      const g = ac.createGain();
+      g.gain.value = gainVal;
+      src.connect(g);
+      g.connect(ac.destination);
+      src.start(ac.currentTime);
+    } catch {
+      fallback();
+    }
   };
 
   const tone = (
@@ -58,10 +103,10 @@ const createSoundEngine = () => {
     },
     isMuted: () => globalMuted,
     move: () => tone(210, 0.04, 'sine', 0.03),
-    rotate: () => tone(340, 0.055, 'triangle', 0.045, 430),
+    rotate: () => playSample('rotate', 0.45, () => tone(340, 0.055, 'triangle', 0.045, 430)),
     hold: () => tone(280, 0.07, 'sine', 0.045, 220),
     lock: () => tone(120, 0.08, 'triangle', 0.07, 75),
-    drop: () => tone(180, 0.11, 'sawtooth', 0.05, 65),
+    drop: () => playSample('drop', 0.55, () => tone(180, 0.11, 'sawtooth', 0.05, 65)),
     clear: (lines: number) => {
       const base = lines >= 4 ? 520 : 380;
       tone(base, 0.14, 'triangle', 0.07, base * 1.45);
@@ -77,7 +122,7 @@ const createSoundEngine = () => {
       tone(145, 0.09, 'triangle', 0.075, 82);
       tone(290, 0.05, 'sine', 0.035, 220, 15);
     },
-    rotate3d: () => tone(370, 0.05, 'triangle', 0.04, 460),
+    rotate3d: () => playSample('rotate', 0.4, () => tone(370, 0.05, 'triangle', 0.04, 460)),
     tip3d: () => tone(290, 0.065, 'sine', 0.045, 410),
     blastPlane: (planes = 1) => {
       tone(220, 0.22, 'sawtooth', 0.06, 95);
@@ -85,7 +130,7 @@ const createSoundEngine = () => {
       tone(554, 0.24, 'sine', 0.06, 880, 95);
       if (planes > 1) tone(659, 0.32, 'triangle', 0.075, 1046, 150);
     },
-    towerDrop: () => tone(165, 0.11, 'triangle', 0.065, 95),
+    towerDrop: () => playSample('drop', 0.5, () => tone(165, 0.11, 'triangle', 0.065, 95)),
     stageClear: () => {
       tone(440, 0.16, 'triangle', 0.065, 440);
       tone(554.37, 0.18, 'triangle', 0.065, 554.37, 90);

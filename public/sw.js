@@ -2,7 +2,7 @@
    Cache-first for same-origin GETs; app shell, JS/CSS bundles, the sql.js
    WASM, and icons are cached on first load and served offline after.
    Bump CACHE_VERSION when the shell contract changes. */
-const CACHE_VERSION = 'tessera-v6';
+const CACHE_VERSION = 'tessera-v7';
 const CORE = [
   './',
   './index.html',
@@ -16,6 +16,9 @@ const CORE = [
   './brand/icon-256.png',
   './brand/logo.webp',
   './brand/logo-512.webp',
+  // Real CC0 sound effects (Kenney Interface Sounds 1.0 — see sfx/CREDITS.md)
+  './sfx/drop_003.wav',
+  './sfx/switch_002.wav',
   // Self-hosted fonts (SIL OFL 1.1, see fonts/OFL-*.txt)
   './fonts/fonts.css',
   './fonts/bricolage-grotesque-latin.woff2',
