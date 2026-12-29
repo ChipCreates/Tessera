@@ -3,11 +3,12 @@
 </p>
 
 <p align="center">
+  <a href="https://chipcreates.github.io/Tessera/"><img src="https://img.shields.io/badge/Play_Online-GitHub_Pages-f59e0b?style=flat-square" alt="Play Online on GitHub Pages" /></a>
+  <a href="https://github.com/ChipCreates/Tessera/releases"><img src="https://img.shields.io/github/v/release/ChipCreates/Tessera?style=flat-square&color=38bdf8" alt="Latest release" /></a>
+  <a href="https://github.com/ChipCreates/Tessera/actions"><img src="https://img.shields.io/github/actions/workflow/status/ChipCreates/Tessera/ci.yml?branch=main&style=flat-square&label=CI" alt="CI status" /></a>
   <a href="https://github.com/ChipCreates/Tessera/stargazers"><img src="https://img.shields.io/github/stars/ChipCreates/Tessera?style=flat-square&color=f59e0b" alt="GitHub stars" /></a>
-  <a href="https://github.com/ChipCreates/Tessera/commits/main"><img src="https://img.shields.io/github/last-commit/ChipCreates/Tessera?style=flat-square&color=38bdf8" alt="Last commit" /></a>
   <a href="https://github.com/ChipCreates/Tessera/issues"><img src="https://img.shields.io/github/issues/ChipCreates/Tessera?style=flat-square&color=94a3b8" alt="GitHub issues" /></a>
   <img src="https://img.shields.io/badge/Tauri_2-Rust-dea584?style=flat-square&logo=tauri&logoColor=white" alt="Tauri 2 + Rust" />
-  <img src="https://img.shields.io/badge/React_19-TypeScript-3178c6?style=flat-square&logo=react&logoColor=white" alt="React 19 + TypeScript" />
   <img src="https://img.shields.io/badge/Offline--First-No_Ads_%7C_No_Tracking-10b981?style=flat-square" alt="Offline-First — No Ads, No Tracking" />
 </p>
 
