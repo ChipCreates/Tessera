@@ -84,3 +84,30 @@ pub fn run() {
         .run(tauri::generate_context!())
         .expect("error while running Tessera");
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn storage_error_display_messages_are_clear() {
+        assert_eq!(
+            StorageError::LockPoisoned.to_string(),
+            "database lock poisoned"
+        );
+        assert_eq!(
+            StorageError::Db("boom".to_string()).to_string(),
+            "database error: boom"
+        );
+        assert_eq!(
+            StorageError::TaskJoin("panic".to_string()).to_string(),
+            "background task error: panic"
+        );
+    }
+
+    #[test]
+    fn storage_error_from_rusqlite_preserves_db_variant() {
+        let err = StorageError::from(rusqlite::Error::InvalidQuery);
+        assert!(matches!(err, StorageError::Db(_)));
+    }
+}
