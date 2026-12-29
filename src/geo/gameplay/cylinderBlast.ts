@@ -10,12 +10,7 @@ import {
   type RenderPipeline,
 } from '../core/sceneSetup';
 import { MATERIAL_META, materialFor } from '../systems/textures';
-import {
-  addGround,
-  addHeightGauge,
-  addRoundPlinth,
-  plinthMaterial,
-} from '../systems/plinth';
+import { addGround, addRoundPlinth, plinthMaterial } from '../systems/plinth';
 import { SFX } from '../../game/sound';
 import { actionForKey, getLiveBindings } from '../../game/bindings';
 
@@ -310,15 +305,6 @@ export class CylinderBlastScene implements GeoScene {
       }),
     );
     group.add(radialLines);
-
-    // One slim height gauge off the back-left of the plinth.
-    const gaugeAng = -Math.PI * 0.78; // back-left
-    addHeightGauge(
-      group,
-      Math.cos(gaugeAng) * (rMax + 1.7),
-      Math.sin(gaugeAng) * (rMax + 1.7),
-      H * LAYER_H,
-    );
 
     this.world.createCollider(
       RAPIER.ColliderDesc.cuboid(32, 0.5, 32).setTranslation(0, -0.5, 0),

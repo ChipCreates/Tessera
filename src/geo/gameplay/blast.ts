@@ -16,13 +16,7 @@ import {
   type RenderPipeline,
 } from '../core/sceneSetup';
 import { MATERIAL_META, materialFor } from '../systems/textures';
-import {
-  addCornerBollards,
-  addGround,
-  addHeightGauge,
-  addRectPlinth,
-  plinthMaterial,
-} from '../systems/plinth';
+import { addGround, addRectPlinth, plinthMaterial } from '../systems/plinth';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { SFX } from '../../game/sound';
 import { actionForKey, getLiveBindings } from '../../game/bindings';
@@ -399,53 +393,10 @@ export class BlastScene implements GeoScene {
       ),
     );
 
-    if (this.arenaShape === 'pyramid') {
-      // Solid stepped terraces: a stone ledge ring at each tier top,
-      // so the ziggurat reads as built
-      // stonework the pieces stack inside — no wireframe rings/stairs.
-      for (let t = 1; t <= 3; t++) {
-        const inner = this.W - t * 2; // playable side above this ledge (2 at cap)
-        const outer = inner + 2;
-        const topY = t * 3;
-        const ledgeMat = plinthMaterial('stone', t % 2 ? 0x424b57 : 0x39424e, 2);
-                const half = (outer - inner) / 2; // 1-cell ledge
-        const slabs: Array<[number, number, number, number]> = [
-          [0, -(inner / 2 + half / 2), outer, half],
-          [0, inner / 2 + half / 2, outer, half],
-          [-(inner / 2 + half / 2), 0, half, inner],
-          [inner / 2 + half / 2, 0, half, inner],
-        ];
-        for (const [x, z, w, d] of slabs) {
-          const skirt = new THREE.Mesh(
-            new THREE.BoxGeometry(w === outer ? w : 0.22, 0.85, d === outer ? d : 0.22),
-            ledgeMat,
-          );
-          skirt.position.set(
-            x === 0 ? 0 : x + Math.sign(x) * (half / 2 - 0.11),
-            topY - 0.85,
-            z === 0 ? 0 : z + Math.sign(z) * (half / 2 - 0.11),
-          );
-          skirt.castShadow = true;
-          skirt.receiveShadow = true;
-          this.frameGroup.add(skirt);
-          const slab = new THREE.Mesh(new THREE.BoxGeometry(w, 0.44, d), ledgeMat);
-          slab.position.set(x, topY - 0.22, z);
-          slab.castShadow = true;
-          slab.receiveShadow = true;
-          this.frameGroup.add(slab);
-        }
-      }
-    } else {
-      // Cube: short corner bollards + one slim height gauge off the
-      // back-left corner. No posts, no rings, no cage.
-      addCornerBollards(this.frameGroup, this.W, this.D);
-      addHeightGauge(
-        this.frameGroup,
-        -(this.W / 2 + 1.35),
-        -(this.D / 2 + 1.35),
-        this.maxLayers,
-      );
-    }
+    // No terrace floors, bollards, or height gauges (Chip playtest:
+    // "still not a fan of the 'floors' in the pyramids or the markers
+    // in the middle of the air"). Every arena is just the solid base
+    // plinth + faint floor guide; pieces stack freely into a tower.
 
     // Physics floor so blasted debris bounces cleanly (built once;
     // frame rebuilds on rotation must not stack colliders).

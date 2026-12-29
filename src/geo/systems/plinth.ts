@@ -6,8 +6,8 @@ import type { MaterialName } from '../host';
  * Solid arena presentation (Chip, 2026-12-28): Blast is "Tetris meets
  * Jenga" — odd-shaped pieces stacking into a tower on a solid plinth,
  * not blocks floating inside a wireframe cage. These helpers build the
- * stepped stone/wood plinths, ground, and the one slim height gauge
- * that replaces the old corner posts / height rings / guide struts.
+ * stepped stone/wood plinths and ground. Nothing stands in the air:
+ * no gauges, bollards, terrace floors, or markers (Chip, 2026-12-28).
  * Gameplay surfaces stay at y = 0; everything here is below or outside
  * the playable footprint.
  */
@@ -113,53 +113,4 @@ export function addRoundPlinth(group: THREE.Group, outerR: number): void {
   rim.castShadow = true;
   rim.receiveShadow = true;
   group.add(rim);
-}
-
-/**
- * One slim height gauge standing off a back corner — the only vertical
- * reference left. Ticks every 6 layers; no cage, no rings.
- */
-export function addHeightGauge(
-  group: THREE.Group,
-  x: number,
-  z: number,
-  height: number,
-): void {
-  const postMat = new THREE.MeshStandardMaterial({
-    color: 0x232c3a,
-    roughness: 0.45,
-    metalness: 0.7,
-    transparent: true,
-    opacity: 0.38,
-  });
-  const tickMat = new THREE.MeshStandardMaterial({
-    color: 0xd8b36a,
-    roughness: 0.4,
-    metalness: 0.6,
-    emissive: 0x664d14,
-    emissiveIntensity: 0.15,
-  });
-  solid(group, new THREE.BoxGeometry(0.09, height, 0.09), postMat, x, height / 2 - 0.25, z);
-  for (let y = 6; y <= height; y += 6) {
-    solid(group, new THREE.BoxGeometry(0.42, 0.07, 0.1), tickMat, x + 0.2, y, z);
-  }
-  solid(group, new THREE.BoxGeometry(0.3, 0.14, 0.3), tickMat, x, height + 0.05, z);
-}
-
-/** Short corner bollards on the deck — boundary you can see, not a cage. */
-export function addCornerBollards(group: THREE.Group, w: number, d: number): void {
-  const mat = plinthMaterial('wood', 0x8a6238, 1);
-  const capMat = new THREE.MeshStandardMaterial({
-    color: 0xd8b36a,
-    roughness: 0.35,
-    metalness: 0.7,
-  });
-  for (const sx of [-1, 1]) {
-    for (const sz of [-1, 1]) {
-      const x = sx * (w / 2 + 0.11);
-      const z = sz * (d / 2 + 0.11);
-      solid(group, new THREE.CylinderGeometry(0.13, 0.16, 0.85, 12), mat, x, 0.42, z);
-      solid(group, new THREE.SphereGeometry(0.15, 14, 10), capMat, x, 0.92, z);
-    }
-  }
 }
