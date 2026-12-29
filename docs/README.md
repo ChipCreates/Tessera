@@ -38,6 +38,10 @@ rewritten.
   design extends from Tessera as the new base (Chip, 2026-12-27): Tessera
   falling game as front door/on-ramp, playground and Blast/Tower beyond
   it, build order and current status.
+- [`IMPLEMENTATION-PLAN.md`](IMPLEMENTATION-PLAN.md) — four-wave
+  implementation plan locked 2026-12-28 following the architectural and
+  playability review (3D playability, Classic SRS/depth, Geo structural
+  challenges + material audio, architectural hardening).
 
 ### Decision log
 
