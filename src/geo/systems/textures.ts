@@ -7,48 +7,79 @@ const loader = new THREE.TextureLoader();
 function loadTex(url: string, srgb = false): THREE.Texture {
   const t = loader.load(url);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.magFilter = THREE.LinearFilter;
+  t.generateMipmaps = true;
   t.anisotropy = 8;
-  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   return t;
 }
 
-function createGlassMaterial(isSoftwareGl: boolean): THREE.MeshPhysicalMaterial {
-  const c = document.createElement('canvas');
-  c.width = c.height = 256;
-  const ctx = c.getContext('2d')!;
-  const grad = ctx.createLinearGradient(0, 0, 256, 256);
-  grad.addColorStop(0, 'rgba(190,232,248,0.95)');
-  grad.addColorStop(0.45, 'rgba(128,195,228,0.9)');
-  grad.addColorStop(0.55, 'rgba(225,248,255,0.95)');
-  grad.addColorStop(1, 'rgba(110,180,218,0.9)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 256, 256);
-  ctx.fillStyle = 'rgba(255,255,255,0.34)';
-  for (const off of [-60, 40, 150]) {
-    ctx.save();
-    ctx.translate(off, 0);
-    ctx.rotate(0.6);
-    ctx.fillRect(0, -256, 22, 768);
-    ctx.restore();
-  }
-  const map = new THREE.CanvasTexture(c);
-  map.colorSpace = THREE.SRGBColorSpace;
+/** Subtle procedural stoneware/porcelain speckle map so ceramic looks kiln-fired, not flat plastic. */
+function createCeramicMaps(): { map: THREE.CanvasTexture; roughnessMap: THREE.CanvasTexture } {
+  const size = 256;
+  const colCanvas = document.createElement('canvas');
+  colCanvas.width = colCanvas.height = size;
+  const cCtx = colCanvas.getContext('2d')!;
+  const grad = cCtx.createLinearGradient(0, 0, size, size);
+  grad.addColorStop(0, '#de855f');
+  grad.addColorStop(0.5, '#d4744d');
+  grad.addColorStop(1, '#c56742');
+  cCtx.fillStyle = grad;
+  cCtx.fillRect(0, 0, size, size);
 
+  const roughCanvas = document.createElement('canvas');
+  roughCanvas.width = roughCanvas.height = size;
+  const rCtx = roughCanvas.getContext('2d')!;
+  rCtx.fillStyle = '#282828'; // glossy glaze base (~0.16 roughness)
+  rCtx.fillRect(0, 0, size, size);
+
+  // Subtle mineral flecks typical of artisan stoneware glaze
+  for (let i = 0; i < 420; i++) {
+    const x = Math.random() * size;
+    const y = Math.random() * size;
+    const r = 0.6 + Math.random() * 1.4;
+    cCtx.fillStyle = Math.random() > 0.4 ? 'rgba(65,38,24,0.28)' : 'rgba(255,235,215,0.18)';
+    cCtx.beginPath();
+    cCtx.arc(x, y, r, 0, Math.PI * 2);
+    cCtx.fill();
+
+    rCtx.fillStyle = 'rgba(110,110,110,0.45)';
+    rCtx.beginPath();
+    rCtx.arc(x, y, r * 1.2, 0, Math.PI * 2);
+    rCtx.fill();
+  }
+
+  const map = new THREE.CanvasTexture(colCanvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.anisotropy = 8;
+
+  const roughnessMap = new THREE.CanvasTexture(roughCanvas);
+  roughnessMap.colorSpace = THREE.NoColorSpace;
+  roughnessMap.wrapS = roughnessMap.wrapT = THREE.RepeatWrapping;
+  roughnessMap.anisotropy = 8;
+  return { map, roughnessMap };
+}
+
+function createGlassMaterial(isSoftwareGl: boolean): THREE.MeshPhysicalMaterial {
+  // Pure physical optical glass — reflections come from the Harbor HDRI IBL,
+  // refraction from transmission + IOR 1.52 (no painted cartoon stripes).
   return new THREE.MeshPhysicalMaterial({
-    map,
-    roughness: 0.06,
-    metalness: 0.05,
-    transmission: isSoftwareGl ? 0 : 0.88,
-    thickness: 1.2,
-    ior: 1.5,
-    attenuationColor: new THREE.Color(0x9fd8ef),
-    attenuationDistance: 2.5,
-    clearcoat: 1,
-    clearcoatRoughness: 0.06,
-    specularIntensity: 1.2,
-    envMapIntensity: isSoftwareGl ? 2.0 : 1.6,
-    transparent: true,
-    opacity: isSoftwareGl ? 0.52 : 1,
+    color: new THREE.Color(isSoftwareGl ? 0xbae6fd : 0xffffff),
+    roughness: 0.04,
+    metalness: 0.0,
+    transmission: isSoftwareGl ? 0 : 0.92,
+    thickness: 1.4,
+    ior: 1.52,
+    attenuationColor: new THREE.Color(0x88cfe8),
+    attenuationDistance: 2.2,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.04,
+    specularIntensity: 1.0,
+    envMapIntensity: isSoftwareGl ? 2.2 : 1.75,
+    transparent: isSoftwareGl,
+    opacity: isSoftwareGl ? 0.48 : 1.0,
   });
 }
 
@@ -56,45 +87,46 @@ function createEnergyMaterial(): THREE.MeshPhysicalMaterial {
   const c = document.createElement('canvas');
   c.width = c.height = 256;
   const ctx = c.getContext('2d')!;
-  const grad = ctx.createLinearGradient(0, 0, 256, 256);
-  grad.addColorStop(0, '#ffffff');
-  grad.addColorStop(0.55, '#e8e8e8');
-  grad.addColorStop(1, '#c9c9c9');
-  ctx.fillStyle = grad;
+  ctx.fillStyle = '#080b12';
   ctx.fillRect(0, 0, 256, 256);
-  ctx.strokeStyle = 'rgba(0,0,0,0.45)';
-  ctx.lineWidth = 6;
-  ctx.strokeRect(10, 10, 236, 236);
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.moveTo(10, 128);
-  ctx.lineTo(246, 128);
-  ctx.moveTo(128, 10);
-  ctx.lineTo(128, 246);
-  ctx.stroke();
 
-  const core = ctx.createRadialGradient(128, 128, 8, 128, 128, 150);
-  core.addColorStop(0, 'rgba(255,255,255,0.9)');
-  core.addColorStop(1, 'rgba(255,255,255,0)');
+  // Crisp glowing inner frame + subtle cross-core energy channels
+  const core = ctx.createRadialGradient(128, 128, 6, 128, 128, 118);
+  core.addColorStop(0, 'rgba(255,255,255,0.92)');
+  core.addColorStop(0.35, 'rgba(215,215,215,0.45)');
+  core.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = core;
   ctx.fillRect(0, 0, 256, 256);
 
+  ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+  ctx.lineWidth = 7;
+  ctx.strokeRect(14, 14, 228, 228);
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(14, 128);
+  ctx.lineTo(242, 128);
+  ctx.moveTo(128, 14);
+  ctx.lineTo(128, 242);
+  ctx.stroke();
+
   const emissiveMap = new THREE.CanvasTexture(c);
+  emissiveMap.colorSpace = THREE.NoColorSpace;
+  emissiveMap.anisotropy = 8;
   return new THREE.MeshPhysicalMaterial({
-    color: 0x111522,
-    roughness: 0.18,
-    metalness: 0.0,
+    color: 0x0b111c,
+    roughness: 0.14,
+    metalness: 0.25,
     emissive: 0x22d3ee,
     emissiveMap,
-    emissiveIntensity: 1.65,
-    clearcoat: 1,
-    clearcoatRoughness: 0.12,
-    envMapIntensity: 1.4,
+    emissiveIntensity: 1.55,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.08,
+    envMapIntensity: 1.45,
   });
 }
 
-// Solid starter pieces (material progression): uniform physics, solid
-// colors for readability — no texture until real materials arrive.
+// Solid starter pieces (material progression): crisp opaque matte-satin
+// architectural blocks with subtle studio sheen (zero translucency).
 export const SOLID_PALETTE = [0xf59e0b, 0x38bdf8, 0x34d399, 0xf472b6, 0xa78bfa, 0xfacc15, 0xfb7185, 0x4ade80];
 const solidCache = new Map<number, THREE.MeshPhysicalMaterial>();
 export function solidMaterialFor(color: number): THREE.MeshPhysicalMaterial {
@@ -102,13 +134,13 @@ export function solidMaterialFor(color: number): THREE.MeshPhysicalMaterial {
   if (hit) return hit;
   const mat = new THREE.MeshPhysicalMaterial({
     color,
-    roughness: 0.42,
+    roughness: 0.44,
     metalness: 0.0,
     transparent: false,
     opacity: 1,
-    clearcoat: 0.55,
-    clearcoatRoughness: 0.3,
-    envMapIntensity: 0.9,
+    clearcoat: 0.22,
+    clearcoatRoughness: 0.38,
+    envMapIntensity: 0.72,
   });
   solidCache.set(color, mat);
   return mat;
@@ -128,30 +160,37 @@ export function materialFor(name: MaterialName): THREE.MeshPhysicalMaterial {
   } else if (name === 'solid') {
     mat = solidMaterialFor(SOLID_PALETTE[0]);
   } else if (name === 'ceramic') {
-    // Glazed ceramic: hard, glossy, no PBR texture set in the repo —
-    // clearcoat glaze over a warm terracotta-cream body.
+    const { map, roughnessMap } = createCeramicMaps();
     mat = new THREE.MeshPhysicalMaterial({
-      color: 0xd97b54, roughness: 0.16, metalness: 0.0,
-      clearcoat: 1, clearcoatRoughness: 0.08, envMapIntensity: 1.25,
-      specularIntensity: 1.1,
+      map,
+      roughnessMap,
+      roughness: 1.0,
+      metalness: 0.0,
+      clearcoat: 0.95,
+      clearcoatRoughness: 0.07,
+      specularIntensity: 1.0,
+      envMapIntensity: 1.35,
     });
   } else if (name === 'glass') {
     mat = createGlassMaterial(isSoftwareGl);
   } else {
+    // Use normalMap ONLY (no double-perturbing bumpMap) with calibrated per-material
+    // normalScale and physically accurate metalness / roughness / clearcoat.
+    const normalStrength =
+      name === 'stone' ? 0.85 : name === 'wood' ? 0.52 : name === 'rubber' ? 0.48 : 0.34;
     mat = new THREE.MeshPhysicalMaterial({
       map: loadTex(`${import.meta.env.BASE_URL}textures/${name}_diff.jpg`, true),
-      normalMap: loadTex(`${import.meta.env.BASE_URL}textures/${name}_nor.jpg`),
-      bumpMap: loadTex(`${import.meta.env.BASE_URL}textures/${name}_bump.jpg`),
-      bumpScale: name === 'stone' ? 2.0 : name === 'wood' ? 1.3 : 0.75,
-      roughnessMap: loadTex(`${import.meta.env.BASE_URL}textures/${name}_rough.jpg`),
-      roughness: 1,
-      metalness: name === 'steel' ? 0.88 : 0.0,
+      normalMap: loadTex(`${import.meta.env.BASE_URL}textures/${name}_nor.jpg`, false),
+      normalScale: new THREE.Vector2(normalStrength, normalStrength),
+      roughnessMap: loadTex(`${import.meta.env.BASE_URL}textures/${name}_rough.jpg`, false),
+      roughness: name === 'steel' ? 0.82 : name === 'wood' ? 0.94 : 1.0,
+      metalness: name === 'steel' ? 0.96 : 0.0,
       specularIntensity:
-        name === 'steel' ? 1.3 : name === 'wood' ? 0.7 : name === 'stone' ? 0.45 : 0.3,
+        name === 'steel' ? 1.0 : name === 'wood' ? 0.55 : name === 'stone' ? 0.28 : 0.18,
       envMapIntensity:
-        name === 'steel' ? 1.8 : name === 'wood' ? 0.9 : name === 'stone' ? 0.6 : 0.4,
-      clearcoat: name === 'wood' ? 0.5 : name === 'steel' ? 0.35 : 0,
-      clearcoatRoughness: 0.25,
+        name === 'steel' ? 2.15 : name === 'wood' ? 0.95 : name === 'stone' ? 0.48 : 0.32,
+      clearcoat: name === 'wood' ? 0.26 : 0.0,
+      clearcoatRoughness: 0.32,
     });
   }
   cache.set(name, mat);
