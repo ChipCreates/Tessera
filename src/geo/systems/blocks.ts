@@ -65,8 +65,11 @@ export class Blocks {
             new THREE.Euler(rand(-0.25, 0.25), rand(0, Math.PI * 2), rand(-0.25, 0.25)),
           );
     const pool = this.materialPool.length > 0 ? this.materialPool : MATERIAL_NAMES;
-    const material =
-      forceMaterial ?? pool[Math.floor(Math.random() * pool.length)];
+    // River rocks are always natural dark stone (never bright solid/neon/crystal colors)
+    const material: MaterialName =
+      kind === 'riverrock'
+        ? 'stone'
+        : (forceMaterial ?? pool[Math.floor(Math.random() * pool.length)]);
     const mat = MATERIAL_PHYSICS[material];
 
     const volume =
@@ -104,24 +107,41 @@ export class Blocks {
       );
     }
 
-    let meshMat = material === 'solid'
-      ? solidMaterialFor(SOLID_PALETTE[Math.floor(Math.random() * SOLID_PALETTE.length)])
-      : materialFor(material);
+    let meshMat: THREE.MeshPhysicalMaterial;
     let ownsMaterial = false;
-    if (material === 'energy') {
-      meshMat = meshMat.clone();
+    if (kind === 'riverrock') {
+      // Smooth water-worn dark river pebbles (basalt, slate, charcoal, ironstone)
+      const DARK_ROCK_PALETTE = [0x24282d, 0x2c3035, 0x35383c, 0x302d29, 0x282d32, 0x3c3f43];
+      const rockColor = DARK_ROCK_PALETTE[Math.floor(Math.random() * DARK_ROCK_PALETTE.length)];
+      meshMat = new THREE.MeshPhysicalMaterial({
+        color: rockColor,
+        roughness: rand(0.38, 0.56),
+        metalness: 0.04,
+        clearcoat: 0.24,
+        clearcoatRoughness: 0.42,
+        envMapIntensity: 0.72,
+      });
       ownsMaterial = true;
-      const hues = [0x00cfff, 0xff2bd6, 0xff8a00, 0x7c3aed, 0xff2b6a, 0x00ffa3];
-      meshMat.emissive = new THREE.Color(hues[Math.floor(Math.random() * hues.length)]);
-    } else if (material === 'crystal') {
-      meshMat = meshMat.clone();
-      ownsMaterial = true;
-      const tint = new THREE.Color(
-        CRYSTAL_PALETTE[Math.floor(Math.random() * CRYSTAL_PALETTE.length)],
-      );
-      meshMat.color = tint;
-      meshMat.attenuationColor = tint;
-      meshMat.emissive = tint;
+    } else {
+      meshMat =
+        material === 'solid'
+          ? solidMaterialFor(SOLID_PALETTE[Math.floor(Math.random() * SOLID_PALETTE.length)])
+          : materialFor(material);
+      if (material === 'energy') {
+        meshMat = meshMat.clone();
+        ownsMaterial = true;
+        const hues = [0x00cfff, 0xff2bd6, 0xff8a00, 0x7c3aed, 0xff2b6a, 0x00ffa3];
+        meshMat.emissive = new THREE.Color(hues[Math.floor(Math.random() * hues.length)]);
+      } else if (material === 'crystal') {
+        meshMat = meshMat.clone();
+        ownsMaterial = true;
+        const tint = new THREE.Color(
+          CRYSTAL_PALETTE[Math.floor(Math.random() * CRYSTAL_PALETTE.length)],
+        );
+        meshMat.color = tint;
+        meshMat.attenuationColor = tint;
+        meshMat.emissive = tint;
+      }
     }
 
     const mesh = new THREE.Mesh(geo, meshMat);
@@ -213,31 +233,41 @@ function buildBlockGeometryAndColliders(
 }
 
 function riverRockGeometry(s: number): { geo: THREE.BufferGeometry; points: Float32Array } {
-  // Smooth organic water-worn river cobble with randomized triaxial squash & harmonic bulge
-  const geo = new THREE.IcosahedronGeometry(0.62 * s, 2);
+  // Smooth water-worn river cobble: high subdivision (detail=4) with gentle organic squash
+  const geo = new THREE.IcosahedronGeometry(0.62 * s, 4);
   const pos = geo.getAttribute('position') as THREE.BufferAttribute;
   const seed = Math.random() * 100;
-  const sx = rand(0.86, 1.32);
-  const sy = rand(0.56, 0.84);
+  const sx = rand(0.88, 1.32);
+  const sy = rand(0.52, 0.78);
   const sz = rand(0.82, 1.24);
-  const pts = new Float32Array(pos.count * 3);
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
     const y = pos.getY(i);
     const z = pos.getZ(i);
     const wobble =
       1 +
-      0.11 * Math.sin(x * 3.1 + seed) * Math.cos(z * 2.7 - seed * 0.4) +
-      0.08 * Math.sin(y * 3.7 + seed * 1.3);
-    const nx = x * sx * wobble;
-    const ny = y * sy * wobble;
-    const nz = z * sz * wobble;
-    pos.setXYZ(i, nx, ny, nz);
-    pts[i * 3] = nx;
-    pts[i * 3 + 1] = ny;
-    pts[i * 3 + 2] = nz;
+      0.08 * Math.sin(x * 2.6 + seed) * Math.cos(z * 2.4 - seed * 0.4) +
+      0.06 * Math.sin(y * 3.1 + seed * 1.3);
+    pos.setXYZ(i, x * sx * wobble, y * sy * wobble, z * sz * wobble);
   }
   geo.computeVertexNormals();
+  // Subsample vertices for a lightweight, fast Rapier convexHull collider
+  const hullGeo = new THREE.IcosahedronGeometry(0.62 * s, 1);
+  const hPos = hullGeo.getAttribute('position') as THREE.BufferAttribute;
+  const pts = new Float32Array(hPos.count * 3);
+  for (let i = 0; i < hPos.count; i++) {
+    const x = hPos.getX(i);
+    const y = hPos.getY(i);
+    const z = hPos.getZ(i);
+    const wobble =
+      1 +
+      0.08 * Math.sin(x * 2.6 + seed) * Math.cos(z * 2.4 - seed * 0.4) +
+      0.06 * Math.sin(y * 3.1 + seed * 1.3);
+    pts[i * 3] = x * sx * wobble;
+    pts[i * 3 + 1] = y * sy * wobble;
+    pts[i * 3 + 2] = z * sz * wobble;
+  }
+  hullGeo.dispose();
   return { geo, points: pts };
 }
 
