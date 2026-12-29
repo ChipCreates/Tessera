@@ -103,7 +103,19 @@ interface FallingDebris {
   mesh: THREE.Mesh;
   body: RAPIER.RigidBody;
   life: number;
+  ownsMaterial?: boolean;
 }
+
+interface SettledVoxel {
+  material: MaterialName;
+  hue: number;
+  y: number;
+  targetY: number;
+  key: string;
+}
+
+const _tmpMatrix = new THREE.Matrix4();
+const _tmpPos = new THREE.Vector3();
 
 export interface BlastCallbacks {
   onSnapshot: (snap: BlastSnapshot) => void;
@@ -120,7 +132,13 @@ export class BlastScene implements GeoScene {
   private scene = new THREE.Scene();
   private rig: CameraRig;
   private world: RAPIER.World;
-  private grid: (THREE.Mesh | null)[][][] = [];
+  private grid: (SettledVoxel | null)[][][] = [];
+  private instancedGroup = new THREE.Group();
+  private instancedBuckets = new Map<
+    string,
+    { mesh: THREE.InstancedMesh; mat: THREE.Material; ownsMat: boolean }
+  >();
+  private instancesDirty = false;
   private tray: TrayPiece[] = [];
   private selected = 0;
   private ghost = new THREE.Group();
@@ -235,10 +253,11 @@ export class BlastScene implements GeoScene {
     for (let y = 0; y < this.maxLayers; y++) {
       this.grid[y] = [];
       for (let x = 0; x < this.W; x++) {
-        this.grid[y][x] = new Array<THREE.Mesh | null>(this.D).fill(null);
+        this.grid[y][x] = new Array<SettledVoxel | null>(this.D).fill(null);
       }
     }
 
+    this.scene.add(this.instancedGroup);
     this.scene.add(this.ghost);
     this.scene.add(this.missingMarkers);
     this.dealTray();
@@ -285,39 +304,33 @@ export class BlastScene implements GeoScene {
     const nextW = blastCubeDimensions(isLandscape).width;
     if (nextW === this.W) return;
     const dx = Math.floor((nextW - this.W) / 2);
-    const nextGrid: (THREE.Mesh | null)[][][] = [];
+    const nextGrid: (SettledVoxel | null)[][][] = [];
     for (let y = 0; y < this.maxLayers; y++) {
       nextGrid[y] = Array.from({ length: nextW }, () =>
-        new Array<THREE.Mesh | null>(this.D).fill(null),
+        new Array<SettledVoxel | null>(this.D).fill(null),
       );
       for (let x = 0; x < this.W; x++) {
         for (let z = 0; z < this.D; z++) {
-          const mesh = this.grid[y][x][z];
-          if (!mesh) continue;
+          const cell = this.grid[y][x][z];
+          if (!cell) continue;
           const nx = x + dx;
-          if (nx < 0 || nx >= nextW) {
-            this.scene.remove(mesh); // outer column drops on 12→8 shrink
-            continue;
-          }
-          nextGrid[y][nx][z] = mesh;
+          if (nx < 0 || nx >= nextW) continue; // outer column drops on 12→8 shrink
+          nextGrid[y][nx][z] = cell;
         }
       }
     }
     this.grid = nextGrid;
     this.W = nextW;
-    // Reposition settled cubes under the new footprint.
+    // Reposition settled voxel target heights under the new footprint.
     for (let y = 0; y < this.maxLayers; y++) {
       for (let x = 0; x < this.W; x++) {
         for (let z = 0; z < this.D; z++) {
-          const mesh = this.grid[y][x][z];
-          if (!mesh) continue;
-          const target = this.worldPos(x, y, z);
-          mesh.position.x = target.x;
-          mesh.position.z = target.z;
-          mesh.userData.targetY = target.y;
+          const cell = this.grid[y][x][z];
+          if (cell) cell.targetY = y + 0.5;
         }
       }
     }
+    this.instancesDirty = true;
     this.buildVolumeFrame();
     if (this.hover) {
       const piece = this.tray[this.selected];
@@ -716,20 +729,69 @@ export class BlastScene implements GeoScene {
   }
 
   private applyXray(): void {
+    this.instancesDirty = true;
+  }
+
+  /** Batch every settled voxel into per-material InstancedMeshes (≤ ~10 draw calls). */
+  private syncInstances(): void {
     const baseLayer = lowestIncompleteLayer(this.grid, (x, y, z) =>
       this.isPyramidTierCell(x, y, z),
     );
+    const lists = new Map<string, { mat: MaterialName; hue: number; xray: boolean; items: Array<{ x: number; y: number; z: number }> }>();
     for (let y = 0; y < this.maxLayers; y++) {
       const fade = this.xray && y > baseLayer;
       for (let x = 0; x < this.W; x++) {
         for (let z = 0; z < this.D; z++) {
-          const m = this.grid[y][x][z];
-          if (!m) continue;
-          if (!m.userData.baseMat) m.userData.baseMat = m.material;
-          m.material = fade ? this.xrayMat : (m.userData.baseMat as THREE.Material);
+          const v = this.grid[y][x][z];
+          if (!v) continue;
+          const bKey = fade ? '__xray__' : v.key;
+          let entry = lists.get(bKey);
+          if (!entry) {
+            entry = { mat: v.material, hue: v.hue, xray: fade, items: [] };
+            lists.set(bKey, entry);
+          }
+          entry.items.push({ x, y: v.y, z });
         }
       }
     }
+
+    // Reset counts on all existing buckets
+    for (const b of this.instancedBuckets.values()) {
+      b.mesh.count = 0;
+      b.mesh.visible = false;
+    }
+
+    const maxCap = Math.max(256, this.maxLayers * this.W * this.D);
+    for (const [bKey, entry] of lists.entries()) {
+      let bucket = this.instancedBuckets.get(bKey);
+      if (!bucket) {
+        const ownsMat = !entry.xray && entry.mat === 'energy';
+        const mat = entry.xray ? this.xrayMat : this.makeMaterial(entry.mat, entry.hue);
+        const mesh = new THREE.InstancedMesh(this.cubeGeo, mat, maxCap);
+        mesh.castShadow = !this.pipeline.isSoftwareGl && !entry.xray;
+        mesh.receiveShadow = !entry.xray;
+        mesh.frustumCulled = false;
+        this.instancedGroup.add(mesh);
+        bucket = { mesh, mat, ownsMat };
+        this.instancedBuckets.set(bKey, bucket);
+      }
+      const inst = bucket.mesh;
+      if (entry.items.length > inst.instanceMatrix.count) continue;
+      for (let i = 0; i < entry.items.length; i++) {
+        const it = entry.items[i];
+        _tmpMatrix.makeTranslation(
+          it.x - this.W / 2 + 0.5,
+          it.y,
+          it.z - this.D / 2 + 0.5,
+        );
+        inst.setMatrixAt(i, _tmpMatrix);
+      }
+      inst.count = entry.items.length;
+      inst.visible = entry.items.length > 0;
+      inst.instanceMatrix.needsUpdate = true;
+      inst.computeBoundingSphere();
+    }
+    this.instancesDirty = false;
   }
 
   private updateMissingMarkers(counts: number[], capacities: number[]): void {
@@ -822,21 +884,15 @@ export class BlastScene implements GeoScene {
 
     // Prefer the exact column of any placed block directly under the pointer
     // so angled cameras don't overshoot behind tall stacks.
-    const placed: THREE.Object3D[] = [];
-    for (let y = 0; y < this.maxLayers; y++) {
-      for (let x = 0; x < this.W; x++) {
-        for (let z = 0; z < this.D; z++) {
-          const m = this.grid[y][x][z];
-          if (m) placed.push(m);
-        }
-      }
-    }
-    if (placed.length > 0) {
-      const hits = this.raycaster.intersectObjects(placed, false);
-      if (hits.length > 0) {
-        const pos = hits[0].object.position;
-        rawX = pos.x + this.W / 2;
-        rawZ = pos.z + this.D / 2;
+    const instMeshes = this.instancedGroup.children.filter((c) => c.visible);
+    if (instMeshes.length > 0) {
+      const hits = this.raycaster.intersectObjects(instMeshes, false);
+      if (hits.length > 0 && hits[0].instanceId !== undefined) {
+        const inst = hits[0].object as THREE.InstancedMesh;
+        inst.getMatrixAt(hits[0].instanceId, _tmpMatrix);
+        _tmpPos.setFromMatrixPosition(_tmpMatrix);
+        rawX = _tmpPos.x + this.W / 2;
+        rawZ = _tmpPos.z + this.D / 2;
       }
     }
 
@@ -872,16 +928,8 @@ export class BlastScene implements GeoScene {
       return true;
     }
     // Hit any placed block inside the volume?
-    const placed: THREE.Object3D[] = [];
-    for (let y = 0; y < this.maxLayers; y++) {
-      for (let x = 0; x < this.W; x++) {
-        for (let z = 0; z < this.D; z++) {
-          const m = this.grid[y][x][z];
-          if (m) placed.push(m);
-        }
-      }
-    }
-    if (placed.length > 0 && this.raycaster.intersectObjects(placed, false).length > 0) {
+    const instMeshes = this.instancedGroup.children.filter((c) => c.visible);
+    if (instMeshes.length > 0 && this.raycaster.intersectObjects(instMeshes, false).length > 0) {
       return true;
     }
     // Hit the base plane?
@@ -939,25 +987,27 @@ export class BlastScene implements GeoScene {
     const landY = this.dropHeight(piece.cells, this.hover.x, this.hover.z);
     if (landY === null) return;
 
-    const mat = this.makeMaterial(piece.material, piece.hue);
+    const key = piece.material === 'solid' || piece.material === 'energy'
+      ? `${piece.material}:${piece.hue}`
+      : piece.material;
     for (const [cx, cy, cz] of piece.cells) {
       const tx = this.hover.x + cx;
       const ty = landY + cy;
       const tz = this.hover.z + cz;
-      const mesh = new THREE.Mesh(this.cubeGeo, mat);
-      const target = this.worldPos(tx, ty, tz);
-      mesh.position.set(target.x, target.y + 3.2, target.z);
-      mesh.userData.targetY = target.y;
-      mesh.userData.material = piece.material;
-      mesh.castShadow = !this.pipeline.isSoftwareGl;
-      mesh.receiveShadow = true;
-      this.scene.add(mesh);
-      this.grid[ty][tx][tz] = mesh;
+      const targetY = ty + 0.5;
+      this.grid[ty][tx][tz] = {
+        material: piece.material,
+        hue: piece.hue,
+        y: targetY + 3.2,
+        targetY,
+        key,
+      };
     }
+    this.instancesDirty = true;
 
     piece.used = true;
     this.score += piece.cells.length * 10;
-    SFX.place3d();
+    SFX.materialImpact(piece.material);
 
     const cleared = this.clearFullPlanes();
     if (cleared > 0) this.applyPlaneClears(cleared);
@@ -1004,9 +1054,15 @@ export class BlastScene implements GeoScene {
     for (const y of fullYs) {
       for (let x = 0; x < this.W; x++) {
         for (let z = 0; z < this.D; z++) {
-          const mesh = this.grid[y][x][z];
-          if (!mesh) continue;
+          const v = this.grid[y][x][z];
+          if (!v) continue;
           this.grid[y][x][z] = null;
+          const ownsMaterial = v.material === 'energy';
+          const mat = this.makeMaterial(v.material, v.hue);
+          const mesh = new THREE.Mesh(this.cubeGeo, mat);
+          const pos = this.worldPos(x, y, z);
+          mesh.position.set(pos.x, v.y, pos.z);
+          this.scene.add(mesh);
           const body = this.world.createRigidBody(
             RAPIER.RigidBodyDesc.dynamic()
               .setTranslation(mesh.position.x, mesh.position.y, mesh.position.z)
@@ -1017,13 +1073,13 @@ export class BlastScene implements GeoScene {
                 z: Math.random() * 8 - 4,
               }),
           );
-          const phys = MATERIAL_PHYSICS[(mesh.userData.material as MaterialName) ?? 'solid'];
+          const phys = MATERIAL_PHYSICS[v.material];
           this.world.createCollider(
             RAPIER.ColliderDesc.cuboid(0.45, 0.45, 0.45)
               .setDensity(phys.density).setFriction(phys.friction).setRestitution(phys.restitution),
             body,
           );
-          this.debris.push({ mesh, body, life: 2.3 });
+          this.debris.push({ mesh, body, life: 2.3, ownsMaterial });
         }
       }
     }
@@ -1034,11 +1090,12 @@ export class BlastScene implements GeoScene {
     for (let y = 0; y < this.maxLayers; y++) {
       for (let x = 0; x < this.W; x++) {
         for (let z = 0; z < this.D; z++) {
-          const m = this.grid[y][x][z];
-          if (m) m.userData.targetY = y + 0.5;
+          const v = this.grid[y][x][z];
+          if (v) v.targetY = y + 0.5;
         }
       }
     }
+    this.instancesDirty = true;
     return fullYs.length;
   }
 
@@ -1324,16 +1381,21 @@ export class BlastScene implements GeoScene {
       const dt = Math.min(this.clock.getDelta(), 1 / 30);
       this.rig.step(dt);
 
-      // Smoothly settle placed/collapsed cubes
+      // Smoothly settle placed/collapsed voxels inside the InstancedMesh batches
+      let anyMoved = false;
       for (let y = 0; y < this.maxLayers; y++) {
         for (let x = 0; x < this.W; x++) {
           for (let z = 0; z < this.D; z++) {
-            const m = this.grid[y][x][z];
-            if (m && m.userData.targetY !== undefined) {
-              m.position.y = THREE.MathUtils.damp(m.position.y, m.userData.targetY, 12, dt);
+            const v = this.grid[y][x][z];
+            if (v && Math.abs(v.y - v.targetY) > 0.002) {
+              v.y = THREE.MathUtils.damp(v.y, v.targetY, 12, dt);
+              anyMoved = true;
             }
           }
         }
+      }
+      if (anyMoved || this.instancesDirty) {
+        this.syncInstances();
       }
 
       // Physics debris burst
@@ -1348,6 +1410,7 @@ export class BlastScene implements GeoScene {
           f.mesh.quaternion.set(q.x, q.y, q.z, q.w);
           if (f.life <= 0) {
             this.scene.remove(f.mesh);
+            if (f.ownsMaterial) (f.mesh.material as THREE.Material).dispose();
             this.world.removeRigidBody(f.body);
             return false;
           }
@@ -1390,6 +1453,14 @@ export class BlastScene implements GeoScene {
     this.missingMarkerMat.dispose();
     this.xrayMat.dispose();
     (this.ghost.userData.sharedMat as THREE.Material | undefined)?.dispose();
+    for (const b of this.instancedBuckets.values()) {
+      b.mesh.dispose();
+      if (b.ownsMat) b.mat.dispose();
+    }
+    this.instancedBuckets.clear();
+    for (const f of this.debris) {
+      if (f.ownsMaterial) (f.mesh.material as THREE.Material).dispose();
+    }
     this.pipeline.dispose();
     this.world.free();
   }

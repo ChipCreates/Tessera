@@ -92,6 +92,110 @@ const createSoundEngine = () => {
       tone(659.25, 0.26, 'sine', 0.07, 880, 180);
     },
     spawn: () => tone(310, 0.045, 'sine', 0.035, 380),
+    /** Approved material-specific impact timbres (Chip, 2026-12-29). */
+    materialImpact: (
+      material: 'solid' | 'wood' | 'stone' | 'rubber' | 'steel' | 'glass' | 'ceramic' | 'energy',
+    ) => {
+      try {
+        const ac = ensure();
+        if (!ac) return;
+        const now = ac.currentTime;
+        const playOsc = (
+          freq: number,
+          endFreq: number | null,
+          dur: number,
+          type: OscillatorType,
+          gainVal: number,
+        ) => {
+          const osc = ac.createOscillator();
+          const gain = ac.createGain();
+          osc.type = type;
+          osc.frequency.setValueAtTime(freq, now);
+          if (endFreq !== null) osc.frequency.exponentialRampToValueAtTime(endFreq, now + dur);
+          gain.gain.setValueAtTime(gainVal, now);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+          osc.connect(gain);
+          gain.connect(ac.destination);
+          osc.start(now);
+          osc.stop(now + dur + 0.01);
+        };
+        const playNoise = (dur: number, gainVal: number, lpFreq = 1200) => {
+          const len = Math.max(1, Math.floor(ac.sampleRate * dur));
+          const buf = ac.createBuffer(1, len, ac.sampleRate);
+          const data = buf.getChannelData(0);
+          for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.35));
+          const src = ac.createBufferSource();
+          src.buffer = buf;
+          const flt = ac.createBiquadFilter();
+          flt.type = 'lowpass';
+          flt.frequency.value = lpFreq;
+          const g = ac.createGain();
+          g.gain.setValueAtTime(gainVal, now);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+          src.connect(flt);
+          flt.connect(g);
+          g.connect(ac.destination);
+          src.start(now);
+        };
+
+        switch (material) {
+          case 'wood':
+            playOsc(230, 200, 0.11, 'triangle', 0.075);
+            playOsc(510, 460, 0.07, 'sine', 0.04);
+            break;
+          case 'stone':
+            playOsc(95, 58, 0.17, 'triangle', 0.09);
+            playNoise(0.08, 0.045, 700);
+            break;
+          case 'rubber': {
+            const osc = ac.createOscillator();
+            const lfo = ac.createOscillator();
+            const lfoGain = ac.createGain();
+            const g = ac.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(115, now);
+            osc.frequency.exponentialRampToValueAtTime(195, now + 0.18);
+            lfo.frequency.value = 18;
+            lfoGain.gain.value = 32;
+            lfo.connect(lfoGain);
+            lfoGain.connect(osc.frequency);
+            g.gain.setValueAtTime(0.075, now);
+            g.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
+            osc.connect(g);
+            g.connect(ac.destination);
+            osc.start(now);
+            lfo.start(now);
+            osc.stop(now + 0.23);
+            lfo.stop(now + 0.23);
+            break;
+          }
+          case 'steel':
+            playOsc(620, null, 0.36, 'sine', 0.055);
+            playOsc(1480, null, 0.3, 'triangle', 0.032);
+            playOsc(2320, null, 0.22, 'sine', 0.018);
+            break;
+          case 'glass':
+            playOsc(1920, null, 0.3, 'sine', 0.042);
+            playOsc(2890, null, 0.24, 'sine', 0.032);
+            playOsc(4120, null, 0.16, 'sine', 0.016);
+            break;
+          case 'ceramic':
+            playOsc(1180, 1140, 0.18, 'triangle', 0.055);
+            playOsc(2140, null, 0.12, 'sine', 0.03);
+            break;
+          case 'energy':
+            playOsc(440, 650, 0.28, 'sine', 0.05);
+            playOsc(880, 1020, 0.24, 'triangle', 0.028);
+            break;
+          default: // solid
+            playOsc(145, 82, 0.11, 'triangle', 0.075);
+            playOsc(290, 210, 0.05, 'sine', 0.035);
+            break;
+        }
+      } catch {
+        // Ignore audio errors on locked contexts
+      }
+    },
     levelUp: () => {
       tone(440, 0.14, 'triangle', 0.06, 440);
       tone(659.25, 0.16, 'triangle', 0.06, 659.25, 90);

@@ -329,7 +329,7 @@ export class TowerScene implements GeoScene {
       this.pieceQuat,
     );
     spawned.mesh.userData.spawnedAt = this.simTime;
-    SFX.towerDrop();
+    SFX.materialImpact(piece.material);
     this.tray.splice(this.selected, 1);
     if (this.tray.length === 0) this.dealTray();
     this.selected = Math.min(this.selected, this.tray.length - 1);

@@ -133,14 +133,14 @@ export class PlaygroundScene implements GeoScene {
   }
 
   public spawnShape(kind: BlockKind): void {
-    this.blocks.spawn(kind, new THREE.Vector3(rand(-3, 3), SPAWN_HEIGHT, rand(-3, 3)));
-    SFX.spawn();
+    const b = this.blocks.spawn(kind, new THREE.Vector3(rand(-3, 3), SPAWN_HEIGHT, rand(-3, 3)));
+    SFX.materialImpact(b.material);
     this.emitSnapshot();
   }
 
   public spawnEnergy(): void {
-    this.blocks.spawn('box', new THREE.Vector3(rand(-3, 3), SPAWN_HEIGHT, rand(-3, 3)), this.materialPool.includes('energy') ? 'energy' : undefined);
-    SFX.spawn();
+    const b = this.blocks.spawn('box', new THREE.Vector3(rand(-3, 3), SPAWN_HEIGHT, rand(-3, 3)), this.materialPool.includes('energy') ? 'energy' : undefined);
+    SFX.materialImpact(b.material);
     this.emitSnapshot();
   }
 

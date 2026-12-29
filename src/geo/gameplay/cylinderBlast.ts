@@ -594,7 +594,7 @@ export class CylinderBlastScene implements GeoScene {
 
     piece.used = true;
     this.score += piece.cells.length * 15;
-    SFX.place3d();
+    SFX.materialImpact(piece.material);
 
     const cleared = this.clearFullRings();
     if (cleared > 0) {
