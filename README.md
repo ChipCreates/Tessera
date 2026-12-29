@@ -16,7 +16,8 @@
 
 <p align="center">
   <strong>From crisp 2D falling blocks to towering 3D physics — one cohesive puzzle game.</strong><br />
-  No ads. No accounts. No subscriptions. No tracking. Runs 100% offline.
+  No ads. No accounts. No subscriptions. No tracking. Runs 100% offline.<br />
+  Part of <a href="https://greyharbor.net/games/Tessera/"><strong>Grey Harbor</strong></a>.
 </p>
 
 ---
