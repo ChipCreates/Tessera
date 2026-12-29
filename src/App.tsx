@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, Suspense, lazy } from 'react';
-import { Volume2, VolumeX, Trophy, Settings, CircleHelp, Info } from 'lucide-react';
+import { Volume2, VolumeX, Trophy, Settings, CircleHelp, Info, Box, Cylinder, Pyramid, Lock } from 'lucide-react';
 import {
   ACHIEVEMENTS_DEF,
   DEFAULT_3D_RECORDS,
@@ -57,7 +57,7 @@ const NAV_ITEMS: Array<{ key: AppSection; label: string }> = [
 ];
 
 /** Visible build marker so a merged build is never mistaken for a stale one. */
-export const BUILD_MARKER = 'merged build 2026-12-28 · splash';
+export const BUILD_MARKER = 'merged build 2026-12-28 · arenas';
 
 const SectionLoading: React.FC<{ label: string }> = ({ label }) => (
   <div className="w-full h-full flex items-center justify-center bg-[#070b14] text-slate-300">
@@ -68,10 +68,22 @@ const SectionLoading: React.FC<{ label: string }> = ({ label }) => (
   </div>
 );
 
+const SHAPE_ICONS: Record<BlastArenaShape, React.ReactNode> = {
+  cube: <Box className="w-3.5 h-3.5" />,
+  cylinder: <Cylinder className="w-3.5 h-3.5" />,
+  pyramid: <Pyramid className="w-3.5 h-3.5" />,
+};
+const SHAPE_BLURB: Record<BlastArenaShape, string> = {
+  cube: 'Cube arena — fill a flat plane',
+  cylinder: 'Cylinder arena — curved wedge pieces, fill a ring',
+  pyramid: 'Pyramid arena — multi-faceted pieces, fill a tier',
+};
+
 const LevelBar: React.FC<{
   label: string; count: number; current: number; highest: number;
   detail: string; onSelect: (n: number) => void; freeLabel?: string;
-}> = ({ label, count, current, highest, detail, onSelect, freeLabel }) => (
+  itemMeta?: (n: number) => { icon?: React.ReactNode; label?: string; title?: string };
+}> = ({ label, count, current, highest, detail, onSelect, freeLabel, itemMeta }) => (
   <div className="shrink-0 border-b border-slate-800/80 bg-[#0b101c] px-2 sm:px-6 py-1.5 flex items-center gap-1.5 overflow-x-auto">
     <span className="text-[11px] font-semibold tracking-wider uppercase text-slate-500 whitespace-nowrap">{label}</span>
     {freeLabel && (
@@ -82,11 +94,15 @@ const LevelBar: React.FC<{
     )}
     {Array.from({ length: count }, (_, i) => i + 1).map((n) => {
       const locked = n > highest;
+      const meta = itemMeta?.(n);
       return (
         <button key={n} type="button" disabled={locked} onClick={() => onSelect(n)}
-          title={locked ? `Finish level ${n - 1} to unlock` : `Level ${n}`}
-          className={`w-7 h-7 shrink-0 rounded-lg text-[11px] font-semibold border ${current === n ? 'bg-amber-400 text-slate-900 border-amber-300' : locked ? 'text-slate-600 border-slate-800 cursor-not-allowed' : 'text-slate-200 border-slate-700 hover:bg-slate-800'}`}>
-          {locked ? '🔒' : n}
+          title={locked ? `${meta?.title ?? `Level ${n}`} — finish level ${n - 1} to unlock` : (meta?.title ?? `Level ${n}`)}
+          aria-label={meta?.title ?? `Level ${n}`}
+          className={`${meta?.label ? 'px-2 gap-1' : 'w-7'} h-7 shrink-0 rounded-lg text-[11px] font-semibold border flex items-center justify-center ${current === n ? 'bg-amber-400 text-slate-900 border-amber-300' : locked ? 'text-slate-500 border-slate-800 cursor-not-allowed' : 'text-slate-200 border-slate-700 hover:bg-slate-800'}`}>
+          {meta?.icon}
+          <span>{n}{meta?.label ? ` ${meta.label}` : ''}</span>
+          {locked && <Lock className="w-3 h-3" />}
         </button>
       );
     })}
@@ -472,8 +488,9 @@ export default function App() {
           <div className="flex flex-col w-full h-full min-h-0">
             {section === 'blast' && (
               <LevelBar label="Blast" count={BLAST_LEVELS.length} current={blastLevel}
-                highest={threeDRecords.highestBlastLevel ?? 1}
-                detail={`Level ${blastLevel} · ${BLAST_LEVELS[blastLevel - 1].name} · ${BLAST_LEVELS[blastLevel - 1].shape} · clear ${BLAST_LEVELS[blastLevel - 1].goalPlanes} plane${BLAST_LEVELS[blastLevel - 1].goalPlanes === 1 ? '' : 's'}`}
+                highest={Math.max(3, threeDRecords.highestBlastLevel ?? 1)}
+                detail={`Level ${blastLevel} · ${BLAST_LEVELS[blastLevel - 1].name} · ${SHAPE_BLURB[BLAST_LEVELS[blastLevel - 1].shape]} · clear ${BLAST_LEVELS[blastLevel - 1].goalPlanes} ${BLAST_LEVELS[blastLevel - 1].shape === 'cylinder' ? 'ring' : BLAST_LEVELS[blastLevel - 1].shape === 'pyramid' ? 'tier' : 'plane'}${BLAST_LEVELS[blastLevel - 1].goalPlanes === 1 ? '' : 's'} · Levels 1–3 open: Cube, Cylinder, Pyramid`}
+                itemMeta={(n) => { const l = BLAST_LEVELS[n - 1]; return { icon: SHAPE_ICONS[l.shape], label: l.shape === 'cylinder' ? 'Cylinder' : l.shape === 'pyramid' ? 'Pyramid' : 'Cube', title: `Level ${n} · ${l.name} · ${SHAPE_BLURB[l.shape]}` }; }}
                 onSelect={(n) => { SFX.uiClick(); setBlastLevel(n); setBlastArena(BLAST_LEVELS[n - 1].shape); }} />
             )}
             {section === 'tower' && (
@@ -495,7 +512,7 @@ export default function App() {
             key={`standalone-blast-${blastArena}-${blastLevel}`}
             mode="blast"
             arenaShape={blastArena}
-            onArenaShapeChange={setBlastArena}
+            onArenaShapeChange={(shape) => { setBlastArena(shape); const first = BLAST_LEVELS.find((l) => l.shape === shape); if (first && BLAST_LEVELS[blastLevel - 1].shape !== shape) setBlastLevel(first.level); }}
             stageLabel={`Blast Level ${blastLevel} · ${BLAST_LEVELS[blastLevel - 1].name}`}
             goalPlanes={BLAST_LEVELS[blastLevel - 1].goalPlanes}
             onBlastProgress={recordBlastProgress}

@@ -21,7 +21,7 @@ import {
 import { CompassRose, EnvironmentSpinBar } from './CameraHud';
 import { UnifiedControlDock } from './UnifiedControlDock';
 import { KeyLegend } from './KeyLegend';
-import { actionForKey, defaultBindings, type BindingMap } from '../game/bindings';
+import { actionForKey, defaultBindings, keyLabel, type BindingMap } from '../game/bindings';
 import { useViewportLayout } from '../hooks/useViewportLayout';
 import { geoChallengeMet, type GeoChallenge } from '../game/levels';
 import type {
@@ -68,10 +68,10 @@ const SANDBOX_SHAPES: Array<{ kind: BlockKind; label: string }> = [
   { kind: 'beam', label: 'Beam' },
 ];
 
-const ARENA_OPTIONS: Array<{ key: BlastArenaShape; label: string; icon: React.ReactNode }> = [
-  { key: 'cube', label: 'Cube', icon: <Box className="w-3.5 h-3.5" /> },
-  { key: 'cylinder', label: 'Cylinder', icon: <Cylinder className="w-3.5 h-3.5" /> },
-  { key: 'pyramid', label: 'Pyramid', icon: <Pyramid className="w-3.5 h-3.5" /> },
+const ARENA_OPTIONS: Array<{ key: BlastArenaShape; label: string; blurb: string; icon: React.ReactNode }> = [
+  { key: 'cube', label: 'Cube', blurb: 'Flat planes — fill a whole layer', icon: <Box className="w-3.5 h-3.5" /> },
+  { key: 'cylinder', label: 'Cylinder', blurb: 'Curved wedge pieces — fill a full ring', icon: <Cylinder className="w-3.5 h-3.5" /> },
+  { key: 'pyramid', label: 'Pyramid', blurb: 'Multi-faceted pieces — fill a stepped tier', icon: <Pyramid className="w-3.5 h-3.5" /> },
 ];
 
 const MiniFootprint: React.FC<{
@@ -207,6 +207,13 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
   const [interactionMode, setInteractionMode] = useState<InteractionMode>('orbit');
   const [topView, setTopView] = useState(false);
   const [yawDegrees, setYawDegrees] = useState(32);
+  const [showTowerIntro, setShowTowerIntro] = useState<boolean>(() => {
+    try { return localStorage.getItem('tessera_tower_intro_seen') !== '1'; } catch { return true; }
+  });
+  const dismissTowerIntro = useCallback(() => {
+    setShowTowerIntro(false);
+    try { localStorage.setItem('tessera_tower_intro_seen', '1'); } catch { /* private mode */ }
+  }, []);
 
   const [blastSnap, setBlastSnap] = useState<BlastSnapshot | null>(null);
   const [towerSnap, setTowerSnap] = useState<TowerSnapshot | null>(null);
@@ -420,7 +427,9 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
 
   const renderArenaSelector = (compact = false) => {
     if (mode !== 'blast' || !onArenaShapeChange) return null;
+    const activeOpt = ARENA_OPTIONS.find((o) => o.key === arenaShape);
     return (
+      <div className="space-y-1">
       <div className="grid grid-cols-3 gap-1">
         {ARENA_OPTIONS.map((opt) => {
           const active = arenaShape === opt.key;
@@ -438,11 +447,15 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
               }`}
               title={`Switch to ${opt.label} arena`}
             >
-              {!compact && opt.icon}
+              {opt.icon}
               <span>{compact && opt.key !== 'cube' ? opt.label.slice(0, 3) : opt.label}</span>
             </button>
           );
         })}
+      </div>
+      {activeOpt && (
+        <div className="text-[10px] leading-tight text-sky-200/90 text-center">{activeOpt.blurb}</div>
+      )}
       </div>
     );
   };
@@ -609,6 +622,45 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
         </div>
       )}
 
+      {mode === 'tower' && !loading && !error && towerSnap && !towerSnap.won && (
+        <div className="pointer-events-none absolute left-1/2 -translate-x-1/2 top-12 portrait:top-[8.5rem] z-10 w-[min(520px,94%)]">
+          <div className="surface-dock rounded-xl px-3 py-2 text-center space-y-0.5">
+            <div className="text-xs font-semibold text-white">
+              🎯 Build to {towerSnap.target.toFixed(1)} m — now {towerSnap.height.toFixed(1)} m
+              <span className="text-slate-400 font-normal"> · hold steady 2s at the line to win</span>
+            </div>
+            <div className={`text-[11px] font-medium ${towerSnap.holdProgress > 0 ? 'text-amber-300' : 'text-sky-200'}`}>
+              {towerSnap.holdProgress > 0
+                ? `Holding steady… ${(towerSnap.holdProgress * 2).toFixed(1)} / 2.0s — don't let it topple!`
+                : towerSnap.height >= towerSnap.target * 0.85 && towerSnap.height > 0
+                  ? 'Nearly there — place gently, keep it steady'
+                  : towerSnap.height > 0
+                    ? 'Building… heavy pieces low, light pieces high'
+                    : 'Pick a tray piece and drop it on the platform'}
+            </div>
+            <div className="text-[10px] text-slate-400">
+              Tray refills forever ({towerSnap.tray.length} ready) · Arrows/WASD aim · {keyLabel((bindings['geo.rotateYaw'] ?? ['r'])[0])} rotate · {keyLabel((bindings['geo.tip'] ?? ['t'])[0])} tip · {keyLabel((bindings['geo.place'] ?? ['space'])[0])} drop
+            </div>
+          </div>
+        </div>
+      )}
+
+      {mode === 'tower' && showTowerIntro && !loading && !error && (
+        <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#070b14]/70 p-4">
+          <div className="surface-dock rounded-2xl p-5 max-w-sm w-full space-y-3" role="dialog" aria-modal="true" aria-label="How Tower works">
+            <h2 className="font-display text-xl font-bold text-white">🏗️ How Tower works</h2>
+            <ol className="text-sm text-slate-300 space-y-1.5 list-decimal pl-5 leading-relaxed">
+              <li><strong className="text-white">Goal:</strong> stack pieces past the glowing {targetMeters.toFixed(1)} m beacon line.</li>
+              <li><strong className="text-white">Hold it:</strong> keep the tower steady above the line for 2 seconds to win.</li>
+              <li><strong className="text-white">Pick &amp; aim:</strong> choose from the tray of 3 (it refills forever), aim with arrows/WASD or the dock, rotate/tip, then drop.</li>
+              <li><strong className="text-white">Materials matter:</strong> heavy steel &amp; stone low for ballast, light wood &amp; rubber up high.</li>
+            </ol>
+            <p className="text-xs text-slate-400">If it topples, just keep building — height is the score, and the peak is remembered.</p>
+            <button type="button" autoFocus onClick={dismissTowerIntro} className="btn-primary w-full rounded-xl py-2.5 px-4 text-sm font-bold">Start building</button>
+          </div>
+        </div>
+      )}
+
       {overlays}
     </div>
   );
@@ -723,7 +775,7 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
               {onArenaShapeChange && (
                 <div className="space-y-1">
                   <div className="text-[10px] font-semibold tracking-wider uppercase text-slate-400">
-                    Arena
+                    Arena shape — tap to switch
                   </div>
                   {renderArenaSelector(isCompactHeight)}
                 </div>
@@ -1196,7 +1248,10 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
                   />
                 </div>
                 {onArenaShapeChange && (
-                  <div className="pointer-events-auto pt-0.5">{renderArenaSelector(false)}</div>
+                  <div className="pointer-events-auto pt-0.5 space-y-1">
+                    <div className="text-[10px] font-semibold tracking-wider uppercase text-slate-400">Arena shape — tap to switch</div>
+                    {renderArenaSelector(false)}
+                  </div>
                 )}
               </div>
             )}

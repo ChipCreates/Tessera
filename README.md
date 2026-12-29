@@ -40,6 +40,12 @@ decision log, and discussion records all live in `docs/`.
   (cube/cylinder/pyramid rotation, rising plane goals), Tower 12
   (rising targets, shrinking platforms), Geo Free Play + 8 sandbox
   challenges; unlocks persist.
+- **Arenas upfront** — Blast Levels 1–3 are open from the start (Cube,
+  Cylinder with curved wedge pieces, Pyramid with multi-faceted pieces);
+  the level bar labels every level with its shape icon/name and the
+  in-scene Arena shape buttons switch arenas any time. Tower shows a
+  clear objective HUD (current/target height, 2s hold countdown,
+  stability hint, controls) plus a first-entry how-to overlay.
 - **Responsive layout** — portrait phone column with touch pad; in
   landscape the board sits between rails holding
   mode/hold/next/scores/keyboard legend (14 rows at compact height / 18

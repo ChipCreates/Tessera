@@ -8,6 +8,8 @@ describe('segment levels', () => {
     expect(TOWER_LEVELS.length).toBeGreaterThanOrEqual(10);
     expect(GEO_CHALLENGES.length).toBeGreaterThanOrEqual(6);
     expect(new Set(BLAST_LEVELS.map((l) => l.shape)).size).toBe(3);
+    // Chip discoverability: one arena shape per opening level, all upfront
+    expect(BLAST_LEVELS.slice(0, 3).map((l) => l.shape)).toEqual(['cube', 'cylinder', 'pyramid']);
     expect(TOWER_LEVELS[11].targetMeters).toBeGreaterThan(TOWER_LEVELS[0].targetMeters);
     expect(TOWER_LEVELS[11].baseSize).toBeLessThan(TOWER_LEVELS[0].baseSize);
   });

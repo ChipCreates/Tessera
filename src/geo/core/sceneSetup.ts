@@ -63,10 +63,23 @@ export function createRenderPipeline(
   const width = Math.max(container.clientWidth, 1);
   const height = Math.max(container.clientHeight, 1);
 
-  const renderer = new THREE.WebGLRenderer({
-    antialias: !isSoftwareGl,
-    powerPreference: 'high-performance',
-  });
+  // Context creation can fail transiently (GPU process hiccup, context
+  // budget after many scene mounts). Retry once with gentler attributes
+  // before giving up — Chip hit "Error creating WebGL context" entering
+  // Blast in a long-lived tab (2026-12-28).
+  let renderer: THREE.WebGLRenderer;
+  try {
+    renderer = new THREE.WebGLRenderer({
+      antialias: !isSoftwareGl,
+      powerPreference: 'high-performance',
+    });
+  } catch {
+    renderer = new THREE.WebGLRenderer({
+      antialias: false,
+      powerPreference: 'low-power',
+      failIfMajorPerformanceCaveat: false,
+    });
+  }
   renderer.setSize(width, height);
   renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -185,6 +198,11 @@ export function createRenderPipeline(
       hdriRawTex?.dispose();
       composer?.dispose?.();
       renderer.dispose();
+      // Actually release the WebGL context: renderer.dispose() alone keeps
+      // it alive, and every Blast/Tower/Geo mount creates a new one.
+      // Without this, a long session exhausts Chrome's context budget and
+      // entering Blast fails with "Error creating WebGL context".
+      renderer.forceContextLoss();
       renderer.domElement.remove();
     },
   };
