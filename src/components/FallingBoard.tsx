@@ -28,13 +28,13 @@ import {
   type ModeKey,
   type PieceDef,
 } from '../game/engine';
-import { formatRaceTime } from '../game/stars';
 import { SFX } from '../game/sound';
 import { MUSIC } from '../game/music';
 import { UnifiedControlDock } from './UnifiedControlDock';
 import { KeyLegend } from './KeyLegend';
 import { MiniPiece } from './falling/MiniPiece';
 import { FallingOverlays } from './falling/FallingOverlays';
+import { RaceTimer } from './falling/RaceTimer';
 import {
   actionForKey,
   defaultBindings,
@@ -579,6 +579,7 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
           if (!curCampaign && variant === 'sprint' && newLines >= SPRINT_GOAL_LINES) {
             setBoard(filtered);
             setActive(null);
+            setElapsedMs(elapsedRef.current);
             setPhase('stage_clear');
             SFX.stageClear();
             onSprintComplete?.(curMode, elapsedRef.current);
@@ -803,7 +804,6 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
         }
         return;
       }
-      setElapsedMs(elapsedRef.current);
     }, 100);
     return () => window.clearInterval(id);
   }, [campaign, phase, variant, onGameOver]);
@@ -856,7 +856,6 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
       entry.delay = setTimeout(() => {
         if (rawArr === 0 && instantFn) {
           instantFn();
-          entry.repeat = setInterval(instantFn, 16);
         } else {
           const intervalMs = rawArr === 0 ? 16 : Math.max(10, rawArr);
           entry.repeat = setInterval(fn, intervalMs);
@@ -986,8 +985,9 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
       active !== null &&
       clearingRows.length === 0 &&
       collides(board, active.shape, active.x, active.y + 1);
-    const activeMap = new Set<string>();
-    const ghostMap = new Set<string>();
+    const clearingSet = new Set<number>(clearingRows);
+    const activeSet = new Set<number>();
+    const ghostSet = new Set<number>();
 
     if (active) {
       for (let r = 0; r < active.shape.length; r++) {
@@ -996,12 +996,12 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
           const ay = active.y + r;
           const ax = active.x + c;
           if (ay >= 0 && ay < totalRows && ax >= 0 && ax < totalCols) {
-            activeMap.add(`${ay},${ax}`);
+            activeSet.add(ay * totalCols + ax);
           }
           if (ghostY !== null) {
             const gy = ghostY + r;
             if (gy >= 0 && gy < totalRows && ax >= 0 && ax < totalCols) {
-              ghostMap.add(`${gy},${ax}`);
+              ghostSet.add(gy * totalCols + ax);
             }
           }
         }
@@ -1010,14 +1010,15 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
 
     const cells: React.ReactNode[] = [];
     for (let r = 0; r < totalRows; r++) {
-      const isClearing = clearingRows.includes(r);
+      const isClearing = clearingSet.has(r);
+      const rowOffset = r * totalCols;
       for (let c = 0; c < totalCols; c++) {
-        const key = `${r},${c}`;
+        const idx = rowOffset + c;
         const placed = board[r]?.[c] ?? null;
-        if (activeMap.has(key)) {
+        if (activeSet.has(idx)) {
           cells.push(
             <div
-              key={key}
+              key={idx}
               className={`block-cell block-filled ${isLocking ? 'block-locking' : ''}`}
               style={{ background: active!.def.grad }}
             />,
@@ -1025,15 +1026,15 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
         } else if (placed) {
           cells.push(
             <div
-              key={key}
+              key={idx}
               className={`block-cell block-filled ${isClearing ? 'clearing-row' : ''}`}
               style={{ background: placed.grad }}
             />,
           );
-        } else if (ghostMap.has(key)) {
+        } else if (ghostSet.has(idx)) {
           cells.push(
             <div
-              key={key}
+              key={idx}
               className={`block-cell ${
                 ghostMode === 'solid' ? 'block-ghost-solid' : 'block-ghost-outline'
               }`}
@@ -1041,7 +1042,7 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
             />,
           );
         } else {
-          cells.push(<div key={key} className="block-cell" />);
+          cells.push(<div key={idx} className="block-cell" />);
         }
       }
     }
@@ -1113,9 +1114,11 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
               </div>
               {!campaign && variant !== 'marathon' && (
                 <div className="font-mono-num font-semibold text-sky-300">
-                  {formatRaceTime(
-                    variant === 'blitz' ? Math.max(0, BLITZ_DURATION_MS - elapsedMs) : elapsedMs,
-                  )}
+                  <RaceTimer
+                    elapsedRef={elapsedRef}
+                    variant={variant}
+                    running={phase === 'playing'}
+                  />
                 </div>
               )}
               <div>
@@ -1485,11 +1488,13 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
                 </div>
                 <div className="font-mono-num text-sm font-semibold text-amber-300">
                   {variant !== 'marathon' && !campaign
-                    ? formatRaceTime(
-                        variant === 'blitz'
-                          ? Math.max(0, BLITZ_DURATION_MS - elapsedMs)
-                          : elapsedMs,
-                      )
+                    ? (
+                      <RaceTimer
+                        elapsedRef={elapsedRef}
+                        variant={variant}
+                        running={phase === 'playing'}
+                      />
+                    )
                     : activeCols}
                 </div>
               </div>

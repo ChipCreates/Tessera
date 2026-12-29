@@ -3,6 +3,12 @@ import type { MaterialName } from '../host';
 import { detectSoftwareGl } from '../core/sceneSetup';
 
 const loader = new THREE.TextureLoader();
+let maxAnisotropy = 8;
+
+/** Clamp texture anisotropy to the active WebGL renderer's hardware capability. */
+export function setMaxAnisotropy(max: number): void {
+  maxAnisotropy = Math.max(1, Math.min(8, Math.floor(max) || 1));
+}
 
 function loadTex(url: string, srgb = false): THREE.Texture {
   const t = loader.load(url);
@@ -10,7 +16,7 @@ function loadTex(url: string, srgb = false): THREE.Texture {
   t.minFilter = THREE.LinearMipmapLinearFilter;
   t.magFilter = THREE.LinearFilter;
   t.generateMipmaps = true;
-  t.anisotropy = 8;
+  t.anisotropy = maxAnisotropy;
   t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   return t;
 }
@@ -21,7 +27,7 @@ function finishTex(canvas: HTMLCanvasElement, srgb: boolean): THREE.CanvasTextur
   t.minFilter = THREE.LinearMipmapLinearFilter;
   t.magFilter = THREE.LinearFilter;
   t.generateMipmaps = true;
-  t.anisotropy = 8;
+  t.anisotropy = maxAnisotropy;
   t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   return t;
 }
@@ -150,14 +156,24 @@ function createLimestoneMaps(): {
   };
 }
 
-/** Directional brushed stainless steel (matching approved swatch #3). */
-function createBrushedSteelMaps(): {
+/** Shared generator for directional brushed metals (stainless steel & satin brass). */
+function createBrushedMetalMaps(opts: {
+  seed: number;
+  stops: [string, string, string];
+  baseRoughness: string;
+  streakLight: string;
+  streakDark: string;
+  heightBase: number;
+  heightSpan: number;
+  roughBase: number;
+  roughSpan: number;
+}): {
   map: THREE.CanvasTexture;
   normalMap: THREE.CanvasTexture;
   roughnessMap: THREE.CanvasTexture;
 } {
   const s = 512;
-  const rng = makeRng(2088);
+  const rng = makeRng(opts.seed);
   const col = document.createElement('canvas');
   const hgt = document.createElement('canvas');
   const rgh = document.createElement('canvas');
@@ -167,29 +183,28 @@ function createBrushedSteelMaps(): {
   const rCtx = rgh.getContext('2d')!;
 
   const baseGrad = cCtx.createLinearGradient(0, 0, 0, s);
-  baseGrad.addColorStop(0, '#c8cfd6');
-  baseGrad.addColorStop(0.5, '#b6bec6');
-  baseGrad.addColorStop(1, '#c3cad2');
+  baseGrad.addColorStop(0, opts.stops[0]);
+  baseGrad.addColorStop(0.5, opts.stops[1]);
+  baseGrad.addColorStop(1, opts.stops[2]);
   cCtx.fillStyle = baseGrad;
   cCtx.fillRect(0, 0, s, s);
 
   hCtx.fillStyle = '#808080';
   hCtx.fillRect(0, 0, s, s);
-  rCtx.fillStyle = '#525252'; // satin brushed sheen (~0.32 roughness)
+  rCtx.fillStyle = opts.baseRoughness;
   rCtx.fillRect(0, 0, s, s);
 
-  // Fine horizontal anisotropic brushing streaks
   for (let y = 0; y < s; y++) {
     const shade = rng();
     const alpha = 0.06 + rng() * 0.14;
-    cCtx.fillStyle = shade > 0.5 ? `rgba(245,250,255,${alpha})` : `rgba(110,120,132,${alpha})`;
+    cCtx.fillStyle = shade > 0.5 ? `rgba(${opts.streakLight},${alpha})` : `rgba(${opts.streakDark},${alpha})`;
     cCtx.fillRect(0, y, s, 1);
 
-    const hv = Math.round(108 + shade * 42);
+    const hv = Math.round(opts.heightBase + shade * opts.heightSpan);
     hCtx.fillStyle = `rgb(${hv},${hv},${hv})`;
     hCtx.fillRect(0, y, s, 1);
 
-    const rv = Math.round(62 + (1 - shade) * 54);
+    const rv = Math.round(opts.roughBase + (1 - shade) * opts.roughSpan);
     rCtx.fillStyle = `rgb(${rv},${rv},${rv})`;
     rCtx.fillRect(0, y, s, 1);
   }
@@ -199,6 +214,21 @@ function createBrushedSteelMaps(): {
     normalMap: finishTex(heightToNormalCanvas(hgt, 1.15), false),
     roughnessMap: finishTex(rgh, false),
   };
+}
+
+/** Directional brushed stainless steel (matching approved swatch #3). */
+function createBrushedSteelMaps() {
+  return createBrushedMetalMaps({
+    seed: 2088,
+    stops: ['#c8cfd6', '#b6bec6', '#c3cad2'],
+    baseRoughness: '#525252',
+    streakLight: '245,250,255',
+    streakDark: '110,120,132',
+    heightBase: 108,
+    heightSpan: 42,
+    roughBase: 62,
+    roughSpan: 54,
+  });
 }
 
 /** Fine micro-pebbled matte charcoal rubber (matching approved swatch #4). */
@@ -302,53 +332,18 @@ function createCeramicMaps(): { map: THREE.CanvasTexture; roughnessMap: THREE.Ca
   };
 }
 
-function createBrushedBrassMaps(): {
-  map: THREE.CanvasTexture;
-  normalMap: THREE.CanvasTexture;
-  roughnessMap: THREE.CanvasTexture;
-} {
-  const s = 512;
-  const rng = makeRng(2147);
-  const col = document.createElement('canvas');
-  const hgt = document.createElement('canvas');
-  const rgh = document.createElement('canvas');
-  col.width = col.height = hgt.width = hgt.height = rgh.width = rgh.height = s;
-  const cCtx = col.getContext('2d')!;
-  const hCtx = hgt.getContext('2d')!;
-  const rCtx = rgh.getContext('2d')!;
-
-  const baseGrad = cCtx.createLinearGradient(0, 0, 0, s);
-  baseGrad.addColorStop(0, '#d7b463');
-  baseGrad.addColorStop(0.5, '#c29942');
-  baseGrad.addColorStop(1, '#cea851');
-  cCtx.fillStyle = baseGrad;
-  cCtx.fillRect(0, 0, s, s);
-
-  hCtx.fillStyle = '#808080';
-  hCtx.fillRect(0, 0, s, s);
-  rCtx.fillStyle = '#4c4c4c'; // warm brushed satin brass (~0.30 roughness)
-  rCtx.fillRect(0, 0, s, s);
-
-  for (let y = 0; y < s; y++) {
-    const shade = rng();
-    const alpha = 0.06 + rng() * 0.14;
-    cCtx.fillStyle = shade > 0.5 ? `rgba(255,235,175,${alpha})` : `rgba(118,86,28,${alpha})`;
-    cCtx.fillRect(0, y, s, 1);
-
-    const hv = Math.round(110 + shade * 40);
-    hCtx.fillStyle = `rgb(${hv},${hv},${hv})`;
-    hCtx.fillRect(0, y, s, 1);
-
-    const rv = Math.round(58 + (1 - shade) * 52);
-    rCtx.fillStyle = `rgb(${rv},${rv},${rv})`;
-    rCtx.fillRect(0, y, s, 1);
-  }
-
-  return {
-    map: finishTex(col, true),
-    normalMap: finishTex(heightToNormalCanvas(hgt, 1.15), false),
-    roughnessMap: finishTex(rgh, false),
-  };
+function createBrushedBrassMaps() {
+  return createBrushedMetalMaps({
+    seed: 2147,
+    stops: ['#d7b463', '#c29942', '#cea851'],
+    baseRoughness: '#4c4c4c',
+    streakLight: '255,235,175',
+    streakDark: '118,86,28',
+    heightBase: 110,
+    heightSpan: 40,
+    roughBase: 58,
+    roughSpan: 52,
+  });
 }
 
 /** Jewel-tinted optical crystal palette (Emerald, Sapphire, Amethyst, Ruby, Topaz, Rose). */

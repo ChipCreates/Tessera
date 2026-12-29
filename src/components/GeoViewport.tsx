@@ -16,7 +16,6 @@ import {
   Move,
   Eye,
   EyeOff,
-  X,
 } from 'lucide-react';
 import { CompassRose, EnvironmentSpinBar } from './CameraHud';
 import { UnifiedControlDock } from './UnifiedControlDock';
@@ -24,8 +23,10 @@ import { KeyLegend } from './KeyLegend';
 import { ARENA_OPTIONS, BlastTrayIcon } from './geo/TrayIcons';
 import { ShapePicker } from './geo/ShapePicker';
 import { GeoOverlays } from './geo/GeoOverlays';
-import { actionForKey, defaultBindings, keyLabel, type BindingMap } from '../game/bindings';
+import { TowerIntroModal, TowerObjectiveBanner } from './geo/TowerHud';
+import { actionForKey, defaultBindings, type BindingMap } from '../game/bindings';
 import { useViewportLayout } from '../hooks/useViewportLayout';
+import { useGeoYawTracker } from '../hooks/useGeoYawTracker';
 import { geoChallengeMet, type GeoChallenge } from '../game/levels';
 import type {
   BlastArenaShape,
@@ -36,11 +37,19 @@ import type {
   PlaygroundSnapshot,
   TowerSnapshot,
 } from '../geo/host';
-import { BlastScene } from '../geo/gameplay/blast';
-import { CylinderBlastScene } from '../geo/gameplay/cylinderBlast';
-import { TowerScene } from '../geo/gameplay/tower';
-import { PlaygroundScene } from '../geo/scenes/playground';
+import type { BlastScene } from '../geo/gameplay/blast';
+import type { CylinderBlastScene } from '../geo/gameplay/cylinderBlast';
+import type { TowerScene } from '../geo/gameplay/tower';
+import type { PlaygroundScene } from '../geo/scenes/playground';
 import { MATERIAL_META } from '../geo/systems/textures';
+
+type AnyGeoScene = BlastScene | CylinderBlastScene | TowerScene | PlaygroundScene;
+
+function hasInteractionMode(
+  scene: AnyGeoScene | null,
+): scene is BlastScene | CylinderBlastScene | TowerScene {
+  return scene !== null && 'setInteractionMode' in scene;
+}
 
 interface GeoViewportProps {
   mode: GeoMode;
@@ -99,7 +108,6 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
   const [dockOpen, setDockOpen] = useState(true);
   const [interactionMode, setInteractionMode] = useState<InteractionMode>('orbit');
   const [topView, setTopView] = useState(false);
-  const [yawDegrees, setYawDegrees] = useState(32);
   const [showTowerIntro, setShowTowerIntro] = useState<boolean>(() => {
     try { return localStorage.getItem('tessera_tower_intro_seen') !== '1'; } catch { return true; }
   });
@@ -154,16 +162,13 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, [bindings]);
 
-  useEffect(() => {
-    if (loading || error) return;
-    const id = window.setInterval(() => {
-      const deg = sceneRef.current?.getCameraYawDegrees();
-      if (deg !== undefined) {
-        setYawDegrees((prev) => (prev === deg ? prev : deg));
-      }
-    }, 65);
-    return () => window.clearInterval(id);
-  }, [loading, error]);
+  const { yawDegrees, setYawDegrees, wakeYaw } = useGeoYawTracker(
+    mountRef,
+    () => sceneRef.current?.getCameraYawDegrees(),
+    !loading && !error,
+  );
+  const wakeYawRef = useRef(wakeYaw);
+  wakeYawRef.current = wakeYaw;
 
   const materialPoolKey = materialPool ? materialPool.join(',') : '';
   const materialPoolRef = useRef(materialPool);
@@ -184,7 +189,7 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
 
     (async () => {
       try {
-        let created: BlastScene | CylinderBlastScene | TowerScene | PlaygroundScene;
+        let created: AnyGeoScene;
         if (mode === 'blast') {
           const cbs = {
             onSnapshot: (s: BlastSnapshot) => {
@@ -197,11 +202,15 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
               cbRef.current.onBlastWin?.(score, planes);
             },
           };
-          created =
-            arenaShape === 'cylinder'
-              ? await CylinderBlastScene.create(container, goalPlanes, cbs, activePool, featuredMaterial)
-              : await BlastScene.create(container, goalPlanes, cbs, arenaShape, isLandscape, activePool, featuredMaterial);
+          if (arenaShape === 'cylinder') {
+            const { CylinderBlastScene } = await import('../geo/gameplay/cylinderBlast');
+            created = await CylinderBlastScene.create(container, goalPlanes, cbs, activePool, featuredMaterial);
+          } else {
+            const { BlastScene } = await import('../geo/gameplay/blast');
+            created = await BlastScene.create(container, goalPlanes, cbs, arenaShape, isLandscape, activePool, featuredMaterial);
+          }
         } else if (mode === 'tower') {
+          const { TowerScene } = await import('../geo/gameplay/tower');
           created = await TowerScene.create(container, targetMeters, baseSize, {
             onSnapshot: (s) => {
               if (!cancelled) setTowerSnap(s);
@@ -214,6 +223,7 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
             },
           }, activePool, featuredMaterial, pbHeight);
         } else {
+          const { PlaygroundScene } = await import('../geo/scenes/playground');
           created = await PlaygroundScene.create(container, {
             onSnapshot: (s) => {
               if (!cancelled) setSandboxSnap(s);
@@ -248,8 +258,9 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
   // Blast cube is orientation-aware (8×8×24 portrait / 12×8×24 landscape):
   // rotating resizes the live arena in place instead of remounting it.
   useEffect(() => {
-    if (sceneRef.current instanceof BlastScene) {
-      sceneRef.current.setOrientation(isLandscape);
+    const s = sceneRef.current;
+    if (s && 'setOrientation' in s) {
+      s.setOrientation(isLandscape);
     }
   }, [isLandscape, loading]);
 
@@ -261,37 +272,28 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
   const handleResetCam = useCallback(() => {
     setTopView(false);
     sceneRef.current?.resetCamera();
+    wakeYawRef.current();
   }, []);
 
   const handleToggleTopView = useCallback(() => {
-    if (
-      sceneRef.current instanceof BlastScene ||
-      sceneRef.current instanceof CylinderBlastScene ||
-      sceneRef.current instanceof TowerScene
-    ) {
+    if (hasInteractionMode(sceneRef.current)) {
       setTopView(sceneRef.current.toggleTopView());
+      wakeYawRef.current();
     }
   }, []);
 
   const handleViewPreset = useCallback((preset: 'top' | 'side' | 'iso') => {
     setTopView(preset === 'top');
-    if (
-      sceneRef.current instanceof BlastScene ||
-      sceneRef.current instanceof CylinderBlastScene ||
-      sceneRef.current instanceof TowerScene
-    ) {
+    if (hasInteractionMode(sceneRef.current)) {
       sceneRef.current.setViewPreset(preset);
+      wakeYawRef.current();
     }
   }, []);
 
   const handleToggleOrbit = useCallback(() => {
     setInteractionMode((prev) => {
       const next: InteractionMode = prev === 'orbit' ? 'piece' : 'orbit';
-      if (
-        sceneRef.current instanceof BlastScene ||
-        sceneRef.current instanceof CylinderBlastScene ||
-        sceneRef.current instanceof TowerScene
-      ) {
+      if (hasInteractionMode(sceneRef.current)) {
         sceneRef.current.setInteractionMode(next);
       }
       return next;
@@ -299,12 +301,7 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
   }, []);
 
   useEffect(() => {
-    if (
-      !loading &&
-      (sceneRef.current instanceof BlastScene ||
-        sceneRef.current instanceof CylinderBlastScene ||
-        sceneRef.current instanceof TowerScene)
-    ) {
+    if (!loading && hasInteractionMode(sceneRef.current)) {
       sceneRef.current.setInteractionMode(interactionMode);
     }
   }, [loading, interactionMode]);
@@ -312,21 +309,25 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
   const handleSnapCardinal = useCallback((rad: number) => {
     setTopView(false);
     sceneRef.current?.snapCameraYaw(rad);
+    wakeYawRef.current();
   }, []);
 
   const handleDragOrbit = useCallback((dx: number) => {
     setTopView(false);
     sceneRef.current?.orbitCamera(dx, 0);
+    wakeYawRef.current();
   }, []);
 
   const handleStepYaw = useCallback((deltaRad: number) => {
     setTopView(false);
     sceneRef.current?.stepCameraYaw(deltaRad);
+    wakeYawRef.current();
   }, []);
 
   const handleTowerAimHold = useCallback((rx: number, ry: number) => {
-    if (sceneRef.current instanceof TowerScene) {
-      sceneRef.current.setAimVelocity(rx, ry);
+    const s = sceneRef.current;
+    if (s && 'setAimVelocity' in s) {
+      s.setAimVelocity(rx, ry);
     }
   }, []);
 
@@ -367,35 +368,37 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
     (mode === 'tower' && !!towerSnap && (towerSnap.won || towerSnap.over));
 
   const handleToggleXray = useCallback(() => {
-    if (
-      sceneRef.current instanceof BlastScene ||
-      sceneRef.current instanceof CylinderBlastScene
-    ) {
-      sceneRef.current.toggleXray();
+    const s = sceneRef.current;
+    if (s && 'toggleXray' in s) {
+      s.toggleXray();
     }
   }, []);
 
   const handleHoldBlast = useCallback(() => {
-    if (sceneRef.current instanceof BlastScene) {
-      sceneRef.current.holdCurrent();
+    const s = sceneRef.current;
+    if (s && 'holdCurrent' in s) {
+      s.holdCurrent();
     }
   }, []);
 
   const handleToggleKeystone = useCallback(() => {
-    if (sceneRef.current instanceof BlastScene) {
-      sceneRef.current.toggleKeystone();
+    const s = sceneRef.current;
+    if (s && 'toggleKeystone' in s) {
+      s.toggleKeystone();
     }
   }, []);
 
   const handleRerollTower = useCallback(() => {
-    if (sceneRef.current instanceof TowerScene) {
-      sceneRef.current.rerollTray();
+    const s = sceneRef.current;
+    if (s && 'rerollTray' in s) {
+      s.rerollTray();
     }
   }, []);
 
   const handleKeepBuilding = useCallback(() => {
-    if (sceneRef.current instanceof TowerScene) {
-      sceneRef.current.continueEndless();
+    const s = sceneRef.current;
+    if (s && 'continueEndless' in s) {
+      s.continueEndless();
     }
   }, []);
 
@@ -497,52 +500,15 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
       )}
 
       {mode === 'tower' && showTowerBanner && !loading && !error && towerSnap && !towerSnap.won && !towerSnap.over && (
-        <div className="pointer-events-auto absolute left-1/2 -translate-x-1/2 top-12 portrait:top-[8.5rem] z-10 w-[min(520px,94%)]">
-          <div className="relative surface-dock rounded-xl pl-3 pr-8 py-2 text-center space-y-0.5">
-            <button
-              type="button"
-              onClick={dismissTowerBanner}
-              aria-label="Dismiss objective banner"
-              title="Dismiss banner"
-              className="absolute top-1.5 right-1.5 w-6 h-6 rounded-md flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800/80 transition-colors"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-            <div className="text-xs font-semibold text-white">
-              🎯 Build to {towerSnap.target.toFixed(1)} m — now {towerSnap.height.toFixed(1)} m
-              <span className="text-slate-400 font-normal"> · hold steady 2s at the line to win</span>
-            </div>
-            <div className={`text-[11px] font-medium ${towerSnap.holdProgress > 0 ? 'text-amber-300' : 'text-sky-200'}`}>
-              {towerSnap.holdProgress > 0
-                ? `Holding steady… ${(towerSnap.holdProgress * 2).toFixed(1)} / 2.0s — don't let it topple!`
-                : towerSnap.height >= towerSnap.target * 0.85 && towerSnap.height > 0
-                  ? 'Nearly there — place gently, keep it steady'
-                  : towerSnap.height > 0
-                    ? 'Building… heavy pieces low, light pieces high'
-                    : 'Pick a tray piece and drop it on the platform'}
-            </div>
-            <div className="text-[10px] text-slate-400">
-              Tray refills forever ({towerSnap.tray.length} ready) · Arrows/WASD aim · {keyLabel((bindings['geo.rotateYaw'] ?? ['r'])[0])} rotate · {keyLabel((bindings['geo.tip'] ?? ['t'])[0])} tip · {keyLabel((bindings['geo.place'] ?? ['space'])[0])} drop
-            </div>
-          </div>
-        </div>
+        <TowerObjectiveBanner
+          towerSnap={towerSnap}
+          bindings={bindings}
+          onDismiss={dismissTowerBanner}
+        />
       )}
 
       {mode === 'tower' && showTowerIntro && !loading && !error && (
-        <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#070b14]/70 p-4">
-          <div className="surface-dock rounded-2xl p-5 max-w-sm w-full space-y-3" role="dialog" aria-modal="true" aria-label="How Tower works">
-            <h2 className="font-display text-xl font-bold text-white">🏗️ How Tower works</h2>
-            <ol className="text-sm text-slate-300 space-y-1.5 list-decimal pl-5 leading-relaxed">
-              <li><strong className="text-white">Goal:</strong> stack pieces past the glowing {targetMeters.toFixed(1)} m beacon line.</li>
-              <li><strong className="text-white">Hold it:</strong> keep the tower steady above the line for 2 seconds to win.</li>
-              <li><strong className="text-white">Pick &amp; aim:</strong> choose from the tray of 3 (it refills forever), aim with arrows/WASD or the dock, rotate/tip, then drop.</li>
-              <li><strong className="text-white">Materials matter:</strong> solid pieces first; as materials arrive (Wood, Stone, Rubber, Steel…), heavy pieces low for ballast, light pieces up high.</li>
-              <li><strong className="text-white">Stability limit:</strong> you can lose up to 5 blocks off the plinth before the tower collapses.</li>
-            </ol>
-            <p className="text-xs text-slate-400">Aim with the glowing reticle on the tower top; your peak height is remembered.</p>
-            <button type="button" autoFocus onClick={dismissTowerIntro} className="btn-primary w-full rounded-xl py-2.5 px-4 text-sm font-bold">Start building</button>
-          </div>
-        </div>
+        <TowerIntroModal targetMeters={targetMeters} onDismiss={dismissTowerIntro} />
       )}
 
       {overlays}

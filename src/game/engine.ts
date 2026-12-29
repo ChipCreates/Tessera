@@ -16,9 +16,8 @@ export type ClassicVariant = 'marathon' | 'sprint' | 'blitz';
 export const SPRINT_GOAL_LINES = 40;
 export const BLITZ_DURATION_MS = 120_000;
 
-// Hierarchy (locked 2026-12-27, reaffirmed 2026-12-28): Classic and
-// Campaign are the front door. Geo is the subordinate sandbox behind one
-// door; Blast / Tower / playground live inside it, never as top-level peers.
+// Progression (updated 2026-12-28): Classic -> Campaign -> Blast -> Tower -> Geo.
+// Geo is the sandbox playground segment.
 export type AppSection = 'classic' | 'campaign' | 'blast' | 'tower' | 'geo';
 export type GeoSection = 'blast' | 'tower' | 'sandbox';
 

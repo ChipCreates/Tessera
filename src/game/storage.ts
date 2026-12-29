@@ -95,12 +95,15 @@ async function initTauri(): Promise<boolean> {
     const rows = await invoke<[string, string][]>('storage_get_all');
     for (const [key, value] of rows) cache.set(key, value);
     persistFn = (key, value) => {
-      void invoke('storage_set', { key, value }).catch(() => {});
+      void invoke('storage_set', { key, value }).catch((err) => {
+        console.warn('[storage] tauri storage_set failed:', err);
+      });
     };
     backend = 'tauri-sqlite';
     migrateLegacy(persistFn);
     return true;
-  } catch {
+  } catch (err) {
+    console.warn('[storage] tauri sqlite unavailable:', err);
     return false;
   }
 }
@@ -184,14 +187,15 @@ async function initSqlJs(): Promise<boolean> {
       try {
         db.run('INSERT INTO kv(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', [key, value]);
         scheduleBlobSave();
-      } catch {
-        // cache still holds the value for this session
+      } catch (err) {
+        console.warn('[storage] sql.js write failed:', err);
       }
     };
     backend = 'sqljs-indexeddb';
     migrateLegacy(persistFn);
     return true;
-  } catch {
+  } catch (err) {
+    console.warn('[storage] sql.js init failed, falling back to localStorage:', err);
     return false;
   }
 }

@@ -6,7 +6,8 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { Quality } from './quality';
-import { disposeMaterialCache } from '../systems/textures';
+import { disposeMaterialCache, setMaxAnisotropy } from '../systems/textures';
+import { disposeGeometryCache } from '../systems/blocks';
 
 let cachedSoftwareGl: boolean | null = null;
 let activePipelines = 0;
@@ -89,6 +90,7 @@ export function createRenderPipeline(
   renderer.toneMappingExposure = options.exposure ?? 1.08;
   renderer.shadowMap.enabled = !isSoftwareGl;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  setMaxAnisotropy(renderer.capabilities.getMaxAnisotropy());
   container.appendChild(renderer.domElement);
 
   // Immediate procedural studio environment so steel, glass & varnished wood
@@ -209,6 +211,7 @@ export function createRenderPipeline(
       activePipelines = Math.max(0, activePipelines - 1);
       if (activePipelines === 0) {
         disposeMaterialCache();
+        disposeGeometryCache();
       }
       renderer.dispose();
       // Actually release the WebGL context: renderer.dispose() alone keeps

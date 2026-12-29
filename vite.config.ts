@@ -37,8 +37,12 @@ export default defineConfig({
   build: {
     rollupOptions: {
       output: {
-        manualChunks: (id: string) =>
-          id.includes('node_modules/react') ? 'vendor' : undefined,
+        manualChunks: (id: string) => {
+          if (id.includes('node_modules/react')) return 'vendor';
+          if (id.includes('node_modules/three')) return 'three';
+          if (id.includes('node_modules/@dimforge/rapier3d-compat')) return 'rapier';
+          return undefined;
+        },
       },
     },
   },

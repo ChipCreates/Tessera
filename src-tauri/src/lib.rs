@@ -1,39 +1,79 @@
 mod db;
 
-use std::sync::Mutex;
+use serde::Serialize;
+use std::fmt;
+use std::sync::{Arc, Mutex};
 use tauri::{Manager, State};
 
-struct DbState(Mutex<rusqlite::Connection>);
+#[derive(Debug, Serialize)]
+#[serde(tag = "kind", content = "message", rename_all = "snake_case")]
+enum StorageError {
+    Db(String),
+    LockPoisoned,
+    TaskJoin(String),
+}
 
-#[tauri::command]
-fn storage_get_all(state: State<'_, DbState>) -> Result<Vec<(String, String)>, String> {
-    let conn = state.0.lock().map_err(|e| e.to_string())?;
-    db::get_all(&conn).map_err(|e| e.to_string())
+impl fmt::Display for StorageError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            StorageError::Db(msg) => write!(f, "database error: {msg}"),
+            StorageError::LockPoisoned => write!(f, "database lock poisoned"),
+            StorageError::TaskJoin(msg) => write!(f, "background task error: {msg}"),
+        }
+    }
+}
+
+impl std::error::Error for StorageError {}
+
+impl From<rusqlite::Error> for StorageError {
+    fn from(err: rusqlite::Error) -> Self {
+        Self::Db(err.to_string())
+    }
+}
+
+struct DbState(Arc<Mutex<rusqlite::Connection>>);
+
+async fn with_db<T, F>(state: State<'_, DbState>, f: F) -> Result<T, StorageError>
+where
+    T: Send + 'static,
+    F: FnOnce(&rusqlite::Connection) -> rusqlite::Result<T> + Send + 'static,
+{
+    let db = Arc::clone(&state.0);
+    tauri::async_runtime::spawn_blocking(move || {
+        let conn = db.lock().map_err(|_| StorageError::LockPoisoned)?;
+        f(&conn).map_err(StorageError::from)
+    })
+    .await
+    .map_err(|e| StorageError::TaskJoin(e.to_string()))?
 }
 
 #[tauri::command]
-fn storage_set(state: State<'_, DbState>, key: String, value: String) -> Result<(), String> {
-    let conn = state.0.lock().map_err(|e| e.to_string())?;
-    db::set(&conn, &key, &value).map_err(|e| e.to_string())
+async fn storage_get_all(state: State<'_, DbState>) -> Result<Vec<(String, String)>, StorageError> {
+    with_db(state, db::get_all).await
 }
 
 #[tauri::command]
-fn storage_delete(state: State<'_, DbState>, key: String) -> Result<(), String> {
-    let conn = state.0.lock().map_err(|e| e.to_string())?;
-    db::delete(&conn, &key).map_err(|e| e.to_string())
+async fn storage_set(
+    state: State<'_, DbState>,
+    key: String,
+    value: String,
+) -> Result<(), StorageError> {
+    with_db(state, move |conn| db::set(conn, &key, &value)).await
+}
+
+#[tauri::command]
+async fn storage_delete(state: State<'_, DbState>, key: String) -> Result<(), StorageError> {
+    with_db(state, move |conn| db::delete(conn, &key)).await
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
-            let dir = app
-                .path()
-                .app_data_dir()
-                .expect("app data dir must resolve");
-            std::fs::create_dir_all(&dir).expect("create app data dir");
-            let conn = db::open(&dir.join("tessera.sqlite3")).expect("open tessera.sqlite3");
-            app.manage(DbState(Mutex::new(conn)));
+            let dir = app.path().app_data_dir()?;
+            std::fs::create_dir_all(&dir)?;
+            let conn = db::open(&dir.join("tessera.sqlite3"))?;
+            app.manage(DbState(Arc::new(Mutex::new(conn))));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

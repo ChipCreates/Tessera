@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, Suspense, lazy } from 'react';
+import { useState, useEffect, useCallback, useRef, Suspense, lazy } from 'react';
 import { Volume2, VolumeX, Trophy, Settings, CircleHelp, Info, Box, Cylinder, Pyramid, Menu, X, Calendar } from 'lucide-react';
 import {
   ACHIEVEMENTS_DEF,
@@ -121,12 +121,11 @@ const SplashScreen: React.FC = () => {
   const [phase, setPhase] = useState<'show' | 'fade' | 'gone'>('show');
   useEffect(() => {
     const fade = window.setTimeout(() => setPhase('fade'), 1600);
-    const gone = window.setTimeout(() => setPhase('gone'), 2150);
     const skip = () => setPhase((p) => (p === 'show' ? 'fade' : p));
     window.addEventListener('pointerdown', skip);
     window.addEventListener('keydown', skip);
     return () => {
-      window.clearTimeout(fade); window.clearTimeout(gone);
+      window.clearTimeout(fade);
       window.removeEventListener('pointerdown', skip);
       window.removeEventListener('keydown', skip);
     };
@@ -309,11 +308,16 @@ export default function App() {
     return mergeBindings(saved.bindings);
   });
 
-  // Sync settings to engines, the live binding map, and storage
+  // Sync settings to engines, the live binding map, and storage (skip redundant write on initial mount)
+  const settingsMountedRef = useRef(false);
   useEffect(() => {
     SFX.setMuted(muted);
     MUSIC.configure({ enabled: musicOn, volume: musicVolume, muted });
     setLiveBindings(bindings);
+    if (!settingsMountedRef.current) {
+      settingsMountedRef.current = true;
+      return;
+    }
     storageSet(STORAGE_KEY_SETTINGS, {
       muted,
       ghostMode,

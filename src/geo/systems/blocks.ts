@@ -33,6 +33,7 @@ const rand = (a: number, b: number) => a + Math.random() * (b - a);
 
 export class Blocks {
   readonly list: Block[] = [];
+  private _totalMass = 0;
 
   constructor(
     private scene: THREE.Scene,
@@ -45,7 +46,7 @@ export class Blocks {
   }
 
   get totalMass(): number {
-    return this.list.reduce((sum, b) => sum + b.mass, 0);
+    return this._totalMass;
   }
 
   spawn(
@@ -99,7 +100,7 @@ export class Blocks {
         .setGravityScale(THREE.MathUtils.clamp(0.9 + mass * 0.05, 0.9, 1.16)),
     );
 
-    const { geo, descs } = buildBlockGeometryAndColliders(kind, s);
+    const { geo, descs, cached } = buildBlockGeometryAndColliders(kind, s);
     for (const desc of descs) {
       this.world.createCollider(
         desc.setFriction(mat.friction).setRestitution(mat.restitution).setDensity(mat.density),
@@ -149,8 +150,10 @@ export class Blocks {
     const block: Block = { mesh, body, kind, mass, material };
     mesh.userData.block = block;
     mesh.userData.ownsMaterial = ownsMaterial;
+    mesh.userData.cachedGeo = cached;
     this.scene.add(mesh);
     this.list.push(block);
+    this._totalMass += mass;
     return block;
   }
 
@@ -167,13 +170,16 @@ export class Blocks {
   clear(): void {
     for (const { mesh, body } of this.list) {
       this.scene.remove(mesh);
-      mesh.geometry.dispose();
+      if (!mesh.userData.cachedGeo) {
+        mesh.geometry.dispose();
+      }
       if (mesh.userData.ownsMaterial) {
         (mesh.material as THREE.Material).dispose();
       }
       this.world.removeRigidBody(body);
     }
     this.list.length = 0;
+    this._totalMass = 0;
   }
 
   sync(): void {
@@ -186,50 +192,69 @@ export class Blocks {
   }
 }
 
+const geoCache = new Map<string, THREE.BufferGeometry>();
+
+function cachedGeo(key: string, create: () => THREE.BufferGeometry): THREE.BufferGeometry {
+  const hit = geoCache.get(key);
+  if (hit) return hit;
+  const g = create();
+  geoCache.set(key, g);
+  return g;
+}
+
+export function disposeGeometryCache(): void {
+  for (const g of geoCache.values()) g.dispose();
+  geoCache.clear();
+}
+
 export function createBlockPreviewGeometry(kind: BlockKind, s = 1.0): THREE.BufferGeometry {
-  return buildBlockGeometryAndColliders(kind, s).geo;
+  return buildBlockGeometryAndColliders(kind, s).geo.clone();
 }
 
 function buildBlockGeometryAndColliders(
   kind: BlockKind,
   s: number,
-): { geo: THREE.BufferGeometry; descs: RAPIER.ColliderDesc[] } {
+): { geo: THREE.BufferGeometry; descs: RAPIER.ColliderDesc[]; cached: boolean } {
   const descs: RAPIER.ColliderDesc[] = [];
+  const qScale = Math.round(s * 20) / 20;
+  const key = `${kind}:${qScale}`;
   let geo: THREE.BufferGeometry;
+  let cached = true;
 
   if (kind === 'cylinder') {
-    geo = new THREE.CylinderGeometry(0.5 * s, 0.5 * s, 1.2 * s, 32);
-    descs.push(RAPIER.ColliderDesc.cylinder(0.6 * s, 0.5 * s));
+    geo = cachedGeo(key, () => new THREE.CylinderGeometry(0.5 * qScale, 0.5 * qScale, 1.2 * qScale, 32));
+    descs.push(RAPIER.ColliderDesc.cylinder(0.6 * qScale, 0.5 * qScale));
   } else if (kind === 'sphere') {
-    geo = new THREE.SphereGeometry(0.55 * s, 32, 24);
-    descs.push(RAPIER.ColliderDesc.ball(0.55 * s));
+    geo = cachedGeo(key, () => new THREE.SphereGeometry(0.55 * qScale, 32, 24));
+    descs.push(RAPIER.ColliderDesc.ball(0.55 * qScale));
   } else if (kind === 'plank') {
-    geo = new RoundedBoxGeometry(2.4 * s, 0.28 * s, 0.9 * s, 3, 0.045 * s);
-    descs.push(RAPIER.ColliderDesc.cuboid(1.2 * s, 0.14 * s, 0.45 * s));
+    geo = cachedGeo(key, () => new RoundedBoxGeometry(2.4 * qScale, 0.28 * qScale, 0.9 * qScale, 3, 0.045 * qScale));
+    descs.push(RAPIER.ColliderDesc.cuboid(1.2 * qScale, 0.14 * qScale, 0.45 * qScale));
   } else if (kind === 'beam') {
-    geo = new RoundedBoxGeometry(0.45 * s, 2.6 * s, 0.45 * s, 3, 0.055 * s);
-    descs.push(RAPIER.ColliderDesc.cuboid(0.225 * s, 1.3 * s, 0.225 * s));
+    geo = cachedGeo(key, () => new RoundedBoxGeometry(0.45 * qScale, 2.6 * qScale, 0.45 * qScale, 3, 0.055 * qScale));
+    descs.push(RAPIER.ColliderDesc.cuboid(0.225 * qScale, 1.3 * qScale, 0.225 * qScale));
   } else if (kind === 'riverrock') {
+    cached = false;
     const { geo: rockGeo, points } = riverRockGeometry(s);
     geo = rockGeo;
     const hull = RAPIER.ColliderDesc.convexHull(points);
     if (hull) descs.push(hull);
     else descs.push(RAPIER.ColliderDesc.ball(0.48 * s));
   } else if (kind === 'wedge') {
-    geo = wedgeGeometry(s);
-    const hull = RAPIER.ColliderDesc.convexHull(wedgePoints(s));
+    geo = cachedGeo(key, () => wedgeGeometry(qScale));
+    const hull = RAPIER.ColliderDesc.convexHull(wedgePoints(qScale));
     if (hull) descs.push(hull);
   } else if (kind === 'lpiece') {
-    geo = lGeometry(s);
+    geo = cachedGeo(key, () => lGeometry(qScale));
     descs.push(
-      RAPIER.ColliderDesc.cuboid(0.9 * s, 0.3 * s, 0.45 * s).setTranslation(0, -0.6 * s, 0),
-      RAPIER.ColliderDesc.cuboid(0.3 * s, 0.6 * s, 0.45 * s).setTranslation(-0.6 * s, 0.3 * s, 0),
+      RAPIER.ColliderDesc.cuboid(0.9 * qScale, 0.3 * qScale, 0.45 * qScale).setTranslation(0, -0.6 * qScale, 0),
+      RAPIER.ColliderDesc.cuboid(0.3 * qScale, 0.6 * qScale, 0.45 * qScale).setTranslation(-0.6 * qScale, 0.3 * qScale, 0),
     );
   } else {
-    geo = new RoundedBoxGeometry(s, s, s, 4, 0.08 * s);
-    descs.push(RAPIER.ColliderDesc.cuboid(s / 2, s / 2, s / 2));
+    geo = cachedGeo(key, () => new RoundedBoxGeometry(qScale, qScale, qScale, 4, 0.08 * qScale));
+    descs.push(RAPIER.ColliderDesc.cuboid(qScale / 2, qScale / 2, qScale / 2));
   }
-  return { geo, descs };
+  return { geo, descs, cached };
 }
 
 function riverRockGeometry(s: number): { geo: THREE.BufferGeometry; points: Float32Array } {

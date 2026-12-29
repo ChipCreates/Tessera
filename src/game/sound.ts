@@ -5,7 +5,20 @@ const createSoundEngine = () => {
   let ctx: AudioContext | null = null;
   let globalMuted = false;
   const sampleBuffers: Partial<Record<'drop' | 'rotate', AudioBuffer>> = {};
+  let noiseBuf: AudioBuffer | null = null;
   let loadingSamples = false;
+
+  const getNoiseBuffer = (ac: AudioContext): AudioBuffer => {
+    if (noiseBuf && noiseBuf.sampleRate === ac.sampleRate) return noiseBuf;
+    const len = Math.max(1, Math.floor(ac.sampleRate * 0.2));
+    const buf = ac.createBuffer(1, len, ac.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.35));
+    }
+    noiseBuf = buf;
+    return buf;
+  };
 
   const loadSamples = (ac: AudioContext) => {
     if (loadingSamples) return;
@@ -175,12 +188,8 @@ const createSoundEngine = () => {
           osc.stop(now + dur + 0.01);
         };
         const playNoise = (dur: number, gainVal: number, lpFreq = 1200) => {
-          const len = Math.max(1, Math.floor(ac.sampleRate * dur));
-          const buf = ac.createBuffer(1, len, ac.sampleRate);
-          const data = buf.getChannelData(0);
-          for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.35));
           const src = ac.createBufferSource();
-          src.buffer = buf;
+          src.buffer = getNoiseBuffer(ac);
           const flt = ac.createBiquadFilter();
           flt.type = 'lowpass';
           flt.frequency.value = lpFreq;
@@ -190,7 +199,7 @@ const createSoundEngine = () => {
           src.connect(flt);
           flt.connect(g);
           g.connect(ac.destination);
-          src.start(now);
+          src.start(now, 0, Math.min(dur, src.buffer.duration));
         };
 
         switch (material) {

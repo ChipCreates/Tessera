@@ -12,27 +12,33 @@ pub const SCHEMA_VERSION: i64 = 1;
 
 pub fn open(path: &Path) -> rusqlite::Result<Connection> {
     let conn = Connection::open(path)?;
+    conn.busy_timeout(std::time::Duration::from_secs(5))?;
+    // WAL improves concurrent read/write responsiveness on file-backed DBs.
+    let _ = conn.pragma_update(None, "journal_mode", "WAL");
+    let _ = conn.pragma_update(None, "synchronous", "NORMAL");
     init(&conn)?;
     Ok(conn)
 }
 
 pub fn init(conn: &Connection) -> rusqlite::Result<()> {
-    conn.execute_batch(
+    let tx = conn.unchecked_transaction()?;
+    tx.execute_batch(
         "CREATE TABLE IF NOT EXISTS kv (
             key   TEXT PRIMARY KEY,
             value TEXT NOT NULL
         );",
     )?;
-    let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+    let version: i64 = tx.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     if version < SCHEMA_VERSION {
         // v1 is the initial schema; future migrations step from here.
-        conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+        tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     }
+    tx.commit()?;
     Ok(())
 }
 
 pub fn get_all(conn: &Connection) -> rusqlite::Result<Vec<(String, String)>> {
-    let mut stmt = conn.prepare("SELECT key, value FROM kv ORDER BY key")?;
+    let mut stmt = conn.prepare_cached("SELECT key, value FROM kv ORDER BY key")?;
     let rows = stmt.query_map([], |row| {
         Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
     })?;
@@ -40,16 +46,17 @@ pub fn get_all(conn: &Connection) -> rusqlite::Result<Vec<(String, String)>> {
 }
 
 pub fn set(conn: &Connection, key: &str, value: &str) -> rusqlite::Result<()> {
-    conn.execute(
+    let mut stmt = conn.prepare_cached(
         "INSERT INTO kv(key, value) VALUES(?1, ?2)
          ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-        params![key, value],
     )?;
+    stmt.execute(params![key, value])?;
     Ok(())
 }
 
 pub fn delete(conn: &Connection, key: &str) -> rusqlite::Result<()> {
-    conn.execute("DELETE FROM kv WHERE key = ?1", params![key])?;
+    let mut stmt = conn.prepare_cached("DELETE FROM kv WHERE key = ?1")?;
+    stmt.execute(params![key])?;
     Ok(())
 }
 

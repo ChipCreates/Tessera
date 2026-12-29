@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import type { BlastSnapshot, GeoScene, InteractionMode, MaterialName } from '../host';
 import { CameraRig } from '../core/cameraRig';
+import { disposeObjectTree } from '../core/sceneUtils';
 import { PinchTracker } from '../core/pinch';
 import {
   createRenderPipeline,
@@ -1045,21 +1046,7 @@ export class CylinderBlastScene implements GeoScene {
     this.abort.abort();
     this.resizeObserver.disconnect();
     if (this.arenaGroup) {
-      this.scene.remove(this.arenaGroup);
-      this.arenaGroup.traverse((obj) => {
-        const mesh = obj as THREE.Mesh;
-        mesh.geometry?.dispose();
-        const mat = mesh.material as THREE.Material | THREE.Material[] | undefined;
-        const mats = Array.isArray(mat) ? mat : mat ? [mat] : [];
-        for (const m of mats) {
-          const std = m as THREE.MeshStandardMaterial;
-          std.map?.dispose();
-          std.normalMap?.dispose();
-          std.bumpMap?.dispose();
-          std.roughnessMap?.dispose();
-          m.dispose();
-        }
-      });
+      disposeObjectTree(this.arenaGroup, this.scene);
       this.arenaGroup = null;
     }
     const ownedMats = new Set<THREE.Material>();

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import type { BlockKind, GeoScene, MaterialName, PlaygroundSnapshot } from '../host';
 import { CameraRig } from '../core/cameraRig';
+import { disposeObjectTree } from '../core/sceneUtils';
 import { PinchTracker } from '../core/pinch';
 import {
   createRenderPipeline,
@@ -24,6 +25,7 @@ import { actionForKey, getLiveBindings } from '../../game/bindings';
 const SPAWN_HEIGHT = 7;
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 const _ndc = new THREE.Vector2();
+const _planeHit = new THREE.Vector3();
 
 interface DragState {
   body: RAPIER.RigidBody;
@@ -276,15 +278,41 @@ export class PlaygroundScene implements GeoScene {
     }
 
     // Max distinct materials stacked within a single vertical column (radius 1.15m)
+    // using a spatial hash grid to avoid O(N^2) pairwise scans every emit.
+    const COL_RADIUS = 1.15;
+    const COL_RADIUS_SQ = COL_RADIUS * COL_RADIUS;
+    const buckets = new Map<string, typeof settledBlocks>();
+    for (const b of settledBlocks) {
+      const gx = Math.floor(b.x / COL_RADIUS);
+      const gz = Math.floor(b.z / COL_RADIUS);
+      const key = `${gx},${gz}`;
+      let list = buckets.get(key);
+      if (!list) {
+        list = [];
+        buckets.set(key, list);
+      }
+      list.push(b);
+    }
     let maxColumnMaterials = 0;
+    const colMats = new Set<MaterialName>();
     for (const anchor of settledBlocks) {
-      const col = new Set<MaterialName>();
-      for (const other of settledBlocks) {
-        if (Math.hypot(other.x - anchor.x, other.z - anchor.z) <= 1.15) {
-          col.add(other.material);
+      colMats.clear();
+      const gx = Math.floor(anchor.x / COL_RADIUS);
+      const gz = Math.floor(anchor.z / COL_RADIUS);
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dz = -1; dz <= 1; dz++) {
+          const cell = buckets.get(`${gx + dx},${gz + dz}`);
+          if (!cell) continue;
+          for (const other of cell) {
+            const ox = other.x - anchor.x;
+            const oz = other.z - anchor.z;
+            if (ox * ox + oz * oz <= COL_RADIUS_SQ) {
+              colMats.add(other.material);
+            }
+          }
         }
       }
-      if (col.size > maxColumnMaterials) maxColumnMaterials = col.size;
+      if (colMats.size > maxColumnMaterials) maxColumnMaterials = colMats.size;
     }
 
     // Bridge detection: orientation-agnostic settled plank at y >= 1.0m supported at both ends
@@ -301,12 +329,12 @@ export class PlaygroundScene implements GeoScene {
     });
   }
 
-  private mouseOnPlane(clientX: number, clientY: number, y: number): THREE.Vector3 {
+  private mouseOnPlane(clientX: number, clientY: number, y: number, out = _planeHit): THREE.Vector3 {
     const el = this.pipeline.renderer.domElement;
     this.raycaster.setFromCamera(pointerToNdc({ clientX, clientY }, el, _ndc), this.rig.camera);
     const { origin, direction } = this.raycaster.ray;
     const t = Math.abs(direction.y) > 0.001 ? (y - origin.y) / direction.y : 0;
-    return origin.clone().add(direction.clone().multiplyScalar(t));
+    return out.copy(origin).addScaledVector(direction, t);
   }
 
   private bindInput(): void {
@@ -338,7 +366,9 @@ export class PlaygroundScene implements GeoScene {
           return;
         }
         this.raycaster.setFromCamera(pointerToNdc(e, el, _ndc), this.rig.camera);
-        const hit = this.raycaster.intersectObjects(this.blocks.list.map((b) => b.mesh))[0];
+        const rayTargets: THREE.Object3D[] = new Array(this.blocks.list.length);
+        for (let i = 0; i < this.blocks.list.length; i++) rayTargets[i] = this.blocks.list[i].mesh;
+        const hit = this.raycaster.intersectObjects(rayTargets)[0];
         if (hit) {
           const body = (hit.object.userData.block as { body: RAPIER.RigidBody }).body;
           const p = body.translation();
@@ -490,20 +520,7 @@ export class PlaygroundScene implements GeoScene {
     this.abort.abort();
     this.resizeObserver.disconnect();
     this.blocks.clear();
-    const disposedMats = new Set<THREE.Material>();
-    this.scene.remove(this.arenaGroup);
-    this.arenaGroup.traverse((obj) => {
-      const mesh = obj as THREE.Mesh;
-      mesh.geometry?.dispose();
-      const mat = mesh.material as THREE.Material | THREE.Material[] | undefined;
-      const mats = Array.isArray(mat) ? mat : mat ? [mat] : [];
-      for (const m of mats) {
-        if (!disposedMats.has(m)) {
-          disposedMats.add(m);
-          m.dispose();
-        }
-      }
-    });
+    disposeObjectTree(this.arenaGroup, this.scene, { disposeMaps: false });
     this.pipeline.dispose();
     this.world.free();
   }

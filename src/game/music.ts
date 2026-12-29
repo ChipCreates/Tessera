@@ -30,7 +30,11 @@ const createMusicEngine = () => {
   let ctx: AudioContext | null = null;
   let master: GainNode | null = null;
   let noiseBuf: AudioBuffer | null = null;
+  let noiseHp: BiquadFilterNode | null = null;
   let pulseWave: PeriodicWave | null = null;
+  const panBuses = new Map<number, AudioNode>();
+  const noisePanBuses = new Map<number, AudioNode>();
+  let visBound = false;
   let timer: ReturnType<typeof setInterval> | null = null;
   let nextStepTime = 0;
   let step = 0;
@@ -41,6 +45,36 @@ const createMusicEngine = () => {
   let volume = 0.7;
   let muted = false;
   let unlocked = false; // first user gesture seen (autoplay policy)
+
+  const getPanBus = (pan: number): AudioNode => {
+    if (pan === 0 || !ctx || typeof ctx.createStereoPanner !== 'function') return master!;
+    const hit = panBuses.get(pan);
+    if (hit) return hit;
+    const p = ctx.createStereoPanner();
+    p.pan.value = pan;
+    p.connect(master!);
+    panBuses.set(pan, p);
+    return p;
+  };
+
+  const applyGain = (rampSec = 0.15) => {
+    if (!ctx || !master) return;
+    const target = enabled && !muted && !document.hidden ? volume * 0.55 : 0;
+    master.gain.cancelScheduledValues(ctx.currentTime);
+    master.gain.setTargetAtTime(target, ctx.currentTime, rampSec / 3);
+  };
+
+  const onVisibilityChange = () => {
+    if (!ctx) return;
+    if (document.hidden) {
+      applyGain(0.05);
+      ctx.suspend().catch(() => {});
+    } else if (timer) {
+      ctx.resume().catch(() => {});
+      nextStepTime = Math.max(nextStepTime, ctx.currentTime + 0.06);
+      applyGain();
+    }
+  };
 
   const ensure = (): AudioContext | null => {
     if (!ctx) {
@@ -56,6 +90,10 @@ const createMusicEngine = () => {
       master = ctx.createGain();
       master.gain.value = 0;
       master.connect(comp);
+      noiseHp = ctx.createBiquadFilter();
+      noiseHp.type = 'highpass';
+      noiseHp.frequency.value = 5000;
+      noiseHp.connect(master);
       const len = ctx.sampleRate;
       noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
       const data = noiseBuf.getChannelData(0);
@@ -69,19 +107,16 @@ const createMusicEngine = () => {
         imag[n] = (2 / (n * Math.PI)) * (1 - Math.cos(n * Math.PI * 0.25));
       }
       pulseWave = ctx.createPeriodicWave(real, imag);
+      if (!visBound) {
+        visBound = true;
+        document.addEventListener('visibilitychange', onVisibilityChange);
+      }
     }
     if (ctx.state === 'suspended' && !document.hidden) ctx.resume().catch(() => {});
     return ctx;
   };
 
-  const applyGain = (rampSec = 0.15) => {
-    if (!ctx || !master) return;
-    const target = enabled && !muted && !document.hidden ? volume * 0.55 : 0;
-    master.gain.cancelScheduledValues(ctx.currentTime);
-    master.gain.setTargetAtTime(target, ctx.currentTime, rampSec / 3);
-  };
-
-  const envGain = (t: number, gainVal: number, dur: number, decay: number) => {
+  const envGain = (t: number, gainVal: number, dur: number, decay: number, dest: AudioNode) => {
     const g = ctx!.createGain();
     g.gain.setValueAtTime(0, t);
     g.gain.linearRampToValueAtTime(gainVal, t + 0.003);
@@ -89,7 +124,7 @@ const createMusicEngine = () => {
       Math.max(0.0001, gainVal * Math.exp(-decay * dur)),
       t + dur,
     );
-    g.connect(master!);
+    g.connect(dest);
     return g;
   };
 
@@ -101,36 +136,30 @@ const createMusicEngine = () => {
     if (kind === 'pulse' && pulseWave) osc.setPeriodicWave(pulseWave);
     else osc.type = kind === 'pulse' ? 'square' : kind;
     osc.frequency.setValueAtTime(freq(midi), t);
-    const g = envGain(t, gainVal, dur, decay);
-    if (pan !== 0 && typeof ctx!.createStereoPanner === 'function') {
-      const p = ctx!.createStereoPanner();
-      p.pan.value = pan;
-      g.disconnect();
-      g.connect(p);
-      p.connect(master!);
-    }
+    const g = envGain(t, gainVal, dur, decay, getPanBus(pan));
     osc.connect(g);
     osc.start(t);
     osc.stop(t + dur + 0.02);
+  };
+
+  const getNoiseBus = (pan: number): AudioNode => {
+    if (pan === 0) return noiseHp!;
+    const hit = noisePanBuses.get(pan);
+    if (hit) return hit;
+    const hp = ctx!.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 5000;
+    hp.connect(getPanBus(pan));
+    noisePanBuses.set(pan, hp);
+    return hp;
   };
 
   const noise = (t: number, dur: number, gainVal: number, decay: number, pan = 0) => {
     const src = ctx!.createBufferSource();
     src.buffer = noiseBuf;
     src.loop = true;
-    const hp = ctx!.createBiquadFilter();
-    hp.type = 'highpass';
-    hp.frequency.value = 5000;
-    const g = envGain(t, gainVal, dur, decay);
-    if (pan !== 0 && typeof ctx!.createStereoPanner === 'function') {
-      const p = ctx!.createStereoPanner();
-      p.pan.value = pan;
-      g.disconnect();
-      g.connect(p);
-      p.connect(master!);
-    }
-    src.connect(hp);
-    hp.connect(g);
+    const g = envGain(t, gainVal, dur, decay, getNoiseBus(pan));
+    src.connect(g);
     src.start(t, Math.random() * 0.5);
     src.stop(t + dur + 0.02);
   };
@@ -140,7 +169,7 @@ const createMusicEngine = () => {
     osc.type = 'sine';
     osc.frequency.setValueAtTime(137, t);
     osc.frequency.exponentialRampToValueAtTime(42, t + 0.09);
-    const g = envGain(t, 0.85, 0.16, 16);
+    const g = envGain(t, 0.85, 0.16, 16, master!);
     osc.connect(g);
     osc.start(t);
     osc.stop(t + 0.18);
@@ -211,18 +240,6 @@ const createMusicEngine = () => {
     }
     applyGain(0.08);
   };
-
-  document.addEventListener('visibilitychange', () => {
-    if (!ctx) return;
-    if (document.hidden) {
-      applyGain(0.05);
-      ctx.suspend().catch(() => {});
-    } else if (timer) {
-      ctx.resume().catch(() => {});
-      nextStepTime = Math.max(nextStepTime, ctx.currentTime + 0.06);
-      applyGain();
-    }
-  });
 
   return {
     /** Call on first user gesture; starts music if enabled. */

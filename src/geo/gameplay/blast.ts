@@ -8,6 +8,7 @@ import {
   type MaterialName,
 } from '../host';
 import { CameraRig } from '../core/cameraRig';
+import { disposeObjectTree } from '../core/sceneUtils';
 import { PinchTracker } from '../core/pinch';
 import {
   createRenderPipeline,
@@ -127,6 +128,9 @@ export interface BlastCallbacks {
 const _ndc = new THREE.Vector2();
 const _hit = new THREE.Vector3();
 const _boardPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+const _camForward = new THREE.Vector3();
+const _camRight = new THREE.Vector3();
+const _camMove = new THREE.Vector3();
 
 export class BlastScene implements GeoScene {
   private pipeline: RenderPipeline;
@@ -375,21 +379,7 @@ export class BlastScene implements GeoScene {
 
   private disposeFrameGroup(): void {
     if (!this.frameGroup) return;
-    this.scene.remove(this.frameGroup);
-    this.frameGroup.traverse((obj) => {
-      const mesh = obj as THREE.Mesh;
-      mesh.geometry?.dispose();
-      const mat = mesh.material as THREE.Material | THREE.Material[] | undefined;
-      const mats = Array.isArray(mat) ? mat : mat ? [mat] : [];
-      for (const m of mats) {
-        const std = m as THREE.MeshStandardMaterial;
-        std.map?.dispose();
-        std.normalMap?.dispose();
-        std.bumpMap?.dispose();
-        std.roughnessMap?.dispose();
-        m.dispose();
-      }
-    });
+    disposeObjectTree(this.frameGroup, this.scene);
     this.frameGroup = null;
   }
 
@@ -914,25 +904,25 @@ export class BlastScene implements GeoScene {
   }
 
   public nudgeCameraRelative(screenRight: number, screenUp: number): void {
-    const forward = new THREE.Vector3();
-    this.rig.camera.getWorldDirection(forward);
-    forward.y = 0;
-    if (forward.lengthSq() < 1e-5) forward.set(0, 0, -1);
-    forward.normalize();
-    const right = new THREE.Vector3().crossVectors(forward, THREE.Object3D.DEFAULT_UP).normalize();
+    this.rig.camera.getWorldDirection(_camForward);
+    _camForward.y = 0;
+    if (_camForward.lengthSq() < 1e-5) _camForward.set(0, 0, -1);
+    _camForward.normalize();
+    _camRight.crossVectors(_camForward, THREE.Object3D.DEFAULT_UP).normalize();
 
-    const move = new THREE.Vector3()
-      .addScaledVector(right, screenRight)
-      .addScaledVector(forward, screenUp);
-    if (move.lengthSq() < 1e-5) return;
+    _camMove
+      .set(0, 0, 0)
+      .addScaledVector(_camRight, screenRight)
+      .addScaledVector(_camForward, screenUp);
+    if (_camMove.lengthSq() < 1e-5) return;
 
     // Snap to dominant grid axis for crisp 1-cell steps aligned to the viewer's camera angle
     let dx = 0;
     let dz = 0;
-    if (Math.abs(move.x) >= Math.abs(move.z)) {
-      dx = move.x > 0 ? 1 : -1;
+    if (Math.abs(_camMove.x) >= Math.abs(_camMove.z)) {
+      dx = _camMove.x > 0 ? 1 : -1;
     } else {
-      dz = move.z > 0 ? 1 : -1;
+      dz = _camMove.z > 0 ? 1 : -1;
     }
     this.nudgeHover(dx, dz);
   }
@@ -1034,23 +1024,22 @@ export class BlastScene implements GeoScene {
   }
 
   private getCameraHorizontalAxes(): { right: TipAxis; forward: TipAxis } {
-    const forwardVec = new THREE.Vector3();
-    this.rig.camera.getWorldDirection(forwardVec);
-    forwardVec.y = 0;
-    if (forwardVec.lengthSq() < 1e-5) forwardVec.set(0, 0, -1);
-    forwardVec.normalize();
-    const rightVec = new THREE.Vector3()
-      .crossVectors(forwardVec, THREE.Object3D.DEFAULT_UP)
+    this.rig.camera.getWorldDirection(_camForward);
+    _camForward.y = 0;
+    if (_camForward.lengthSq() < 1e-5) _camForward.set(0, 0, -1);
+    _camForward.normalize();
+    _camRight
+      .crossVectors(_camForward, THREE.Object3D.DEFAULT_UP)
       .normalize();
 
     const snapAxis = (v: THREE.Vector3): TipAxis => {
       if (Math.abs(v.x) >= Math.abs(v.z)) return v.x >= 0 ? 'x' : '-x';
       return v.z >= 0 ? 'z' : '-z';
     };
-    const right = snapAxis(rightVec);
+    const right = snapAxis(_camRight);
     const forward: TipAxis = right === 'x' || right === '-x'
-      ? (forwardVec.z >= 0 ? 'z' : '-z')
-      : (forwardVec.x >= 0 ? 'x' : '-x');
+      ? (_camForward.z >= 0 ? 'z' : '-z')
+      : (_camForward.x >= 0 ? 'x' : '-x');
     return { right, forward };
   }
 
