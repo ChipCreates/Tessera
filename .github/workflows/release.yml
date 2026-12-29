@@ -147,7 +147,11 @@ jobs:
 
       - name: Accept Android SDK licenses & install NDK
         run: |
-          SDK_MANAGER="$(command -v sdkmanager || ls "${ANDROID_HOME}/cmdline-tools"/*/bin/sdkmanager | sort -V | tail -n 1)"
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=${SDK_ROOT}" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=${SDK_ROOT}" >> "$GITHUB_ENV"
+          echo "NDK_HOME=${SDK_ROOT}/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          SDK_MANAGER="$(command -v sdkmanager || ls "${SDK_ROOT}/cmdline-tools"/*/bin/sdkmanager | sort -V | tail -n 1)"
           yes | "${SDK_MANAGER}" --licenses >/dev/null || true
           "${SDK_MANAGER}" "ndk;28.2.13676358"
 
@@ -162,16 +166,12 @@ jobs:
       - run: npm ci
 
       - name: Initialize Android project & sync launcher icons
-        env:
-          NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/28.2.13676358
         run: |
           npm run tauri -- android init --ci
           npm run tauri -- icon assets/brand/icon-1024.png
           cp src-tauri/icons/android/values/ic_launcher_background.xml src-tauri/gen/android/app/src/main/res/values/ic_launcher_background.xml
 
       - name: Build Android APK (debug-signed for sideloading)
-        env:
-          NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/28.2.13676358
         run: npm run tauri -- android build --apk --debug --target aarch64
 
       - name: Upload Android APK to release
