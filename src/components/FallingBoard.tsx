@@ -66,6 +66,7 @@ interface FallingBoardProps {
   highestStartLevel?: number;
   onStartLevelChange?: (level: number) => void;
   onLevelReached?: (level: number) => void;
+  onGameOver?: (summary: { mode: ModeKey; score: number; lines: number; level: number }) => void;
   dasMs?: number;
   arrMs?: number;
 }
@@ -84,6 +85,7 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
   highestStartLevel = 1,
   onStartLevelChange,
   onLevelReached,
+  onGameOver,
   dasMs = 140,
   arrMs = 35,
 }) => {
@@ -408,6 +410,9 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
         setActive(null);
         setPhase('gameover');
         SFX.gameover();
+        if (!curCampaign && curScore > 0) {
+          onGameOver?.({ mode: curMode, score: curScore, lines: curLines, level: curLevel });
+        }
         return;
       }
 
@@ -425,6 +430,14 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
           setActive(null);
           setPhase('gameover');
           SFX.gameover();
+          if (!curCampaign && stateRef.current.score > 0) {
+            onGameOver?.({
+              mode: curMode,
+              score: stateRef.current.score,
+              lines: stateRef.current.lines,
+              level: stateRef.current.level,
+            });
+          }
           return;
         }
         setBoard(boardAfter);
@@ -550,7 +563,7 @@ export const FallingBoard: React.FC<FallingBoardProps> = ({
         spawnNext(nextBoard);
       }
     },
-    [drawPiece, onUnlockAchievement, showCallout],
+    [drawPiece, onUnlockAchievement, showCallout, onGameOver],
   );
 
   const movePiece = useCallback(

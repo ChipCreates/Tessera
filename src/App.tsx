@@ -36,6 +36,17 @@ const GeoViewport = lazy(() =>
   import('./components/GeoViewport').then((m) => ({ default: m.GeoViewport })),
 );
 import { AwardsModal } from './components/AwardsModal';
+import { NameEntryModal } from './components/NameEntryModal';
+import {
+  STORAGE_KEY_LEADERBOARD,
+  STORAGE_KEY_PLAYER_NAME,
+  addLeaderboardEntry,
+  qualifiesForLeaderboard,
+  rankForScore,
+  sanitizePlayerName,
+  type LeaderboardCategory,
+  type LeaderboardEntry,
+} from './game/leaderboard';
 import { SettingsModal } from './components/SettingsModal';
 import { HelpModal, AboutModal } from './components/Panels';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -64,7 +75,7 @@ const NAV_ITEMS: Array<{ key: AppSection; label: string }> = [
 ];
 
 /** Visible build marker so a merged build is never mistaken for a stale one. */
-export const BUILD_MARKER = 'merged build 2026-12-29 · real-sfx';
+export const BUILD_MARKER = 'merged build 2026-12-29 · leaderboard';
 
 const SectionLoading: React.FC<{ label: string }> = ({ label }) => (
   <div className="w-full h-full flex items-center justify-center bg-[#070b14] text-slate-300">
@@ -186,6 +197,19 @@ export default function App() {
     storageGet<Record<string, boolean>>(STORAGE_KEY_ACHIEVEMENTS, {}),
   );
 
+  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>(() =>
+    storageGet<LeaderboardEntry[]>(STORAGE_KEY_LEADERBOARD, []),
+  );
+  const [playerName, setPlayerName] = useState<string>(() =>
+    storageGet<string>(STORAGE_KEY_PLAYER_NAME, 'Player'),
+  );
+  const [pendingScore, setPendingScore] = useState<{
+    category: LeaderboardCategory;
+    score: number;
+    detail: string;
+  } | null>(null);
+  const [awardsTab, setAwardsTab] = useState<'awards' | 'leaderboard'>('leaderboard');
+
   const [toast, setToast] = useState<{ title: string; key: number } | null>(null);
   const [showAwards, setShowAwards] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -254,6 +278,7 @@ export default function App() {
         setShowAwards(false);
         setShowHelp(false);
         setShowAbout(false);
+        setPendingScore(null);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -332,6 +357,52 @@ export default function App() {
 
   const cycleGhostMode = useCallback(() => {
     setGhostMode((prev) => (prev === 'outline' ? 'solid' : prev === 'solid' ? 'off' : 'outline'));
+  }, []);
+
+  const updatePlayerName = useCallback((raw: string) => {
+    setPlayerName(raw);
+    storageSet(STORAGE_KEY_PLAYER_NAME, sanitizePlayerName(raw));
+  }, []);
+
+  const submitLeaderboardCandidate = useCallback(
+    (category: LeaderboardCategory, score: number, detail: string) => {
+      if (qualifiesForLeaderboard(leaderboard, category, score)) {
+        setPendingScore({ category, score, detail });
+      }
+    },
+    [leaderboard],
+  );
+
+  const handleSaveScore = useCallback(
+    (name: string) => {
+      if (!pendingScore) return;
+      const clean = sanitizePlayerName(name);
+      setPlayerName(clean);
+      storageSet(STORAGE_KEY_PLAYER_NAME, clean);
+      setLeaderboard((prev) => {
+        const next = addLeaderboardEntry(prev, {
+          category: pendingScore.category,
+          name: clean,
+          score: pendingScore.score,
+          detail: pendingScore.detail,
+        });
+        storageSet(STORAGE_KEY_LEADERBOARD, next);
+        return next;
+      });
+      setPendingScore(null);
+      setAwardsTab('leaderboard');
+      setShowAwards(true);
+      SFX.stageClear();
+    },
+    [pendingScore],
+  );
+
+  const handleClearLeaderboardCategory = useCallback((category: LeaderboardCategory) => {
+    setLeaderboard((prev) => {
+      const next = prev.filter((e) => e.category !== category);
+      storageSet(STORAGE_KEY_LEADERBOARD, next);
+      return next;
+    });
   }, []);
 
   const unlockedCount = ACHIEVEMENTS_DEF.filter((a) => unlocked[a.id]).length;
@@ -485,6 +556,13 @@ export default function App() {
             highestStartLevel={threeDRecords.highestClassicLevel ?? 1}
             onStartLevelChange={setClassicLevel}
             onLevelReached={(l) => unlockSegmentLevel('highestClassicLevel', l)}
+            onGameOver={({ mode, score, lines, level }) =>
+              submitLeaderboardCandidate(
+                mode === 'expert' ? 'classic-expert' : mode === 'master' ? 'classic-master' : 'classic-standard',
+                score,
+                `L${level} · ${lines} lines`,
+              )
+            }
             dasMs={dasMs}
             arrMs={arrMs}
           />
@@ -551,6 +629,9 @@ export default function App() {
               setBlastLevel(n); setBlastArena(BLAST_LEVELS[n - 1].shape);
             }}
             nextStageLabel={`Level ${Math.min(BLAST_LEVELS.length, blastLevel + 1)}`}
+            onScoreSubmit={({ category, score, detail }) =>
+              submitLeaderboardCandidate(category, score, detail)
+            }
             bindings={bindings}
           />
         )}
@@ -571,6 +652,9 @@ export default function App() {
             }}
             onNextStage={() => setTowerLevel((l) => Math.min(TOWER_LEVELS.length, l + 1))}
             nextStageLabel={`Level ${Math.min(TOWER_LEVELS.length, towerLevel + 1)}`}
+            onScoreSubmit={({ category, score, detail }) =>
+              submitLeaderboardCandidate(category, score, detail)
+            }
             bindings={bindings}
           />
         )}
@@ -628,12 +712,32 @@ export default function App() {
       <HelpModal open={showHelp} onClose={() => setShowHelp(false)} bindings={bindings} />
       <AboutModal open={showAbout} onClose={() => setShowAbout(false)} buildMarker={BUILD_MARKER} />
 
+      <NameEntryModal
+        open={pendingScore !== null}
+        category={pendingScore?.category ?? 'classic-standard'}
+        score={pendingScore?.score ?? 0}
+        detail={pendingScore?.detail ?? ''}
+        rank={
+          pendingScore
+            ? rankForScore(leaderboard, pendingScore.category, pendingScore.score)
+            : 1
+        }
+        defaultName={playerName}
+        onSave={handleSaveScore}
+        onSkip={() => setPendingScore(null)}
+      />
+
       <AwardsModal
         open={showAwards}
         onClose={() => setShowAwards(false)}
         highScores={highScores}
         threeDRecords={threeDRecords}
         unlocked={unlocked}
+        leaderboard={leaderboard}
+        playerName={playerName}
+        onPlayerNameChange={updatePlayerName}
+        onClearCategory={handleClearLeaderboardCategory}
+        initialTab={awardsTab}
       />
     </div>
     </>

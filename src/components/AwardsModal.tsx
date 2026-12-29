@@ -1,6 +1,14 @@
-import React from 'react';
-import { X, Trophy, Check } from 'lucide-react';
+import React, { useState } from 'react';
+import { X, Trophy, Check, Trash2 } from 'lucide-react';
 import { ACHIEVEMENTS_DEF, MODES, type ModeKey, type ThreeDRecords } from '../game/engine';
+import {
+  LEADERBOARD_CATEGORIES,
+  entriesForCategory,
+  formatLeaderboardScore,
+  sanitizePlayerName,
+  type LeaderboardCategory,
+  type LeaderboardEntry,
+} from '../game/leaderboard';
 
 interface AwardsModalProps {
   open: boolean;
@@ -8,6 +16,11 @@ interface AwardsModalProps {
   highScores: Record<ModeKey, number>;
   threeDRecords: ThreeDRecords;
   unlocked: Record<string, boolean>;
+  leaderboard: LeaderboardEntry[];
+  playerName: string;
+  onPlayerNameChange: (name: string) => void;
+  onClearCategory: (category: LeaderboardCategory) => void;
+  initialTab?: 'awards' | 'leaderboard';
 }
 
 export const AwardsModal: React.FC<AwardsModalProps> = ({
@@ -16,12 +29,30 @@ export const AwardsModal: React.FC<AwardsModalProps> = ({
   highScores,
   threeDRecords,
   unlocked,
+  leaderboard,
+  playerName,
+  onPlayerNameChange,
+  onClearCategory,
+  initialTab = 'awards',
 }) => {
+  const [tab, setTab] = useState<'awards' | 'leaderboard'>(initialTab);
+  const [cat, setCat] = useState<LeaderboardCategory>('classic-standard');
+  const [confirmClear, setConfirmClear] = useState(false);
+
+  React.useEffect(() => {
+    if (open) {
+      setTab(initialTab);
+      setConfirmClear(false);
+    }
+  }, [open, initialTab]);
+
   if (!open) return null;
 
   const unlockedCount = ACHIEVEMENTS_DEF.filter((a) => unlocked[a.id]).length;
   const classicAch = ACHIEVEMENTS_DEF.filter((a) => a.category === 'Classic');
   const spatialAch = ACHIEVEMENTS_DEF.filter((a) => a.category === '3D & Campaign');
+  const catEntries = entriesForCategory(leaderboard, cat);
+  const catMeta = LEADERBOARD_CATEGORIES.find((c) => c.key === cat)!;
 
   return (
     <div
@@ -31,26 +62,181 @@ export const AwardsModal: React.FC<AwardsModalProps> = ({
       <div
         className="surface-dock rounded-2xl w-full max-w-2xl max-h-[85vh] flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Records, Leaderboard and Awards"
       >
-        {/* Header */}
-        <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
-          <div>
-            <h2 className="font-display text-lg font-bold text-white">Records &amp; Awards</h2>
-            <div className="text-xs text-slate-400">
-              {unlockedCount} of {ACHIEVEMENTS_DEF.length} achievements unlocked
-            </div>
-          </div>
+        {/* Header with Tabs */}
+        <div className="px-4 sm:px-5 py-3.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2.5">
+          <h2 className="font-display text-lg font-bold text-white whitespace-nowrap">
+            {tab === 'leaderboard' ? 'High Scores' : 'Records & Awards'}
+          </h2>
           <button
             type="button"
             onClick={onClose}
-            className="btn-tactile w-8 h-8 rounded-lg flex items-center justify-center text-slate-300 hover:text-white"
+            className="btn-tactile w-8 h-8 rounded-lg flex items-center justify-center text-slate-300 hover:text-white shrink-0 sm:order-3"
             aria-label="Close"
           >
             <X className="w-4 h-4" />
           </button>
+          <div className="w-full sm:w-auto sm:order-2 sm:ml-auto sm:mr-2 flex rounded-lg bg-slate-900/90 border border-slate-800 p-0.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setTab('leaderboard')}
+              className={`flex-1 sm:flex-none px-2.5 py-1 rounded-md text-xs font-semibold transition-colors whitespace-nowrap ${
+                tab === 'leaderboard'
+                  ? 'bg-amber-400 text-slate-900'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              Leaderboard
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('awards')}
+              className={`flex-1 sm:flex-none px-2.5 py-1 rounded-md text-xs font-semibold transition-colors whitespace-nowrap ${
+                tab === 'awards'
+                  ? 'bg-amber-400 text-slate-900'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              Awards ({unlockedCount}/{ACHIEVEMENTS_DEF.length})
+            </button>
+          </div>
         </div>
 
-        <div className="p-5 overflow-y-auto space-y-6">
+        <div className="p-5 overflow-y-auto space-y-5">
+          {tab === 'leaderboard' ? (
+            <>
+              {/* Category Selector Pills */}
+              <div className="flex flex-wrap gap-1.5">
+                {LEADERBOARD_CATEGORIES.map((c) => (
+                  <button
+                    key={c.key}
+                    type="button"
+                    onClick={() => {
+                      setCat(c.key);
+                      setConfirmClear(false);
+                    }}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
+                      cat === c.key
+                        ? 'bg-sky-500/20 border-sky-400 text-sky-100'
+                        : 'bg-slate-900/60 border-slate-800 text-slate-300 hover:text-white hover:border-slate-600'
+                    }`}
+                  >
+                    {c.label}
+                  </button>
+                ))}
+              </div>
+
+              {/* Ranked Table */}
+              <div className="surface-panel rounded-xl overflow-hidden">
+                {catEntries.length === 0 ? (
+                  <div className="py-10 px-4 text-center text-xs text-slate-400 space-y-1">
+                    <Trophy className="w-6 h-6 text-slate-600 mx-auto mb-2" />
+                    <div className="font-semibold text-slate-300">No scores yet for {catMeta.label}</div>
+                    <div>Finish a run to put your name on the board — saved locally in SQLite.</div>
+                  </div>
+                ) : (
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-800 text-[10px] uppercase tracking-wider text-slate-400">
+                        <th className="py-2 pl-3.5 pr-2 text-left w-10">#</th>
+                        <th className="py-2 px-2 text-left">Player</th>
+                        <th className="py-2 px-2 text-left hidden sm:table-cell">Details</th>
+                        <th className="py-2 px-2 text-right">Score</th>
+                        <th className="py-2 pl-2 pr-3.5 text-right hidden sm:table-cell">Date</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-800/60">
+                      {catEntries.map((entry, idx) => (
+                        <tr key={entry.id} className="hover:bg-slate-800/30">
+                          <td className="py-2.5 pl-3.5 pr-2 font-mono-num font-bold">
+                            <span
+                              className={
+                                idx === 0
+                                  ? 'text-amber-300'
+                                  : idx === 1
+                                    ? 'text-slate-200'
+                                    : idx === 2
+                                      ? 'text-orange-300'
+                                      : 'text-slate-500'
+                              }
+                            >
+                              {idx + 1}
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-2 font-semibold text-white truncate max-w-[140px]">
+                            {entry.name}
+                          </td>
+                          <td className="py-2.5 px-2 text-slate-400 hidden sm:table-cell">
+                            {entry.detail}
+                          </td>
+                          <td className="py-2.5 px-2 text-right font-mono-num font-bold text-amber-300 whitespace-nowrap">
+                            {formatLeaderboardScore(entry.score, entry.category)}
+                          </td>
+                          <td className="py-2.5 pl-2 pr-3.5 text-right font-mono-num text-[11px] text-slate-500 hidden sm:table-cell whitespace-nowrap">
+                            {entry.date}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+
+              {/* Default Player Name + Clear Controls */}
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                <label className="flex items-center gap-2 text-xs text-slate-400">
+                  <span>Default name</span>
+                  <input
+                    type="text"
+                    maxLength={16}
+                    value={playerName}
+                    onChange={(e) => onPlayerNameChange(e.target.value)}
+                    onBlur={() => onPlayerNameChange(sanitizePlayerName(playerName))}
+                    placeholder="Player"
+                    className="w-36 rounded-lg bg-slate-900/90 border border-slate-700 focus:border-amber-400 focus:outline-none px-2.5 py-1.5 text-xs font-semibold text-white"
+                  />
+                </label>
+
+                {catEntries.length > 0 && (
+                  confirmClear ? (
+                    <div className="flex items-center gap-1.5 text-xs">
+                      <span className="text-rose-300">Clear {catMeta.shortLabel}?</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClearCategory(cat);
+                          setConfirmClear(false);
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-rose-500/20 border border-rose-400/60 text-rose-200 font-semibold"
+                      >
+                        Yes
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmClear(false)}
+                        className="btn-tactile px-2.5 py-1 rounded-lg text-slate-300"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmClear(true)}
+                      className="btn-tactile px-2.5 py-1.5 rounded-lg text-xs text-rose-300 flex items-center gap-1.5"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Clear board</span>
+                    </button>
+                  )
+                )}
+              </div>
+            </>
+          ) : (
+            <>
           {/* Unified Personal Bests */}
           <section className="space-y-2.5">
             <h3 className="text-xs font-semibold text-slate-400">Personal Bests</h3>
@@ -147,6 +333,8 @@ export const AwardsModal: React.FC<AwardsModalProps> = ({
               })}
             </div>
           </section>
+            </>
+          )}
         </div>
       </div>
     </div>

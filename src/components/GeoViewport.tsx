@@ -60,6 +60,7 @@ interface GeoViewportProps {
   featuredMaterial?: MaterialName | null;
   materialNote?: string;
   onGeoChallengeComplete?: (id: number) => void;
+  onScoreSubmit?: (summary: { category: 'blast' | 'tower'; score: number; detail: string }) => void;
 }
 
 export const GeoViewport: React.FC<GeoViewportProps> = ({
@@ -82,6 +83,7 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
   materialPool,
   featuredMaterial = null,
   materialNote,
+  onScoreSubmit,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<BlastScene | CylinderBlastScene | TowerScene | PlaygroundScene | null>(null);
@@ -321,6 +323,33 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
     mode === 'blast' ? (sceneRef.current as BlastScene | CylinderBlastScene | null) : null;
   const towerScene = mode === 'tower' ? (sceneRef.current as TowerScene | null) : null;
   const sandboxScene = mode === 'playground' ? (sceneRef.current as PlaygroundScene | null) : null;
+
+  const scoreSubmittedRef = React.useRef(false);
+  useEffect(() => {
+    if (mode === 'blast' && blastSnap && (blastSnap.won || blastSnap.over) && !scoreSubmittedRef.current) {
+      scoreSubmittedRef.current = true;
+      if (blastSnap.score > 0) {
+        onScoreSubmit?.({
+          category: 'blast',
+          score: blastSnap.score,
+          detail: `${blastSnap.arenaShape} · ${blastSnap.planes} ${blastSnap.unitLabel.toLowerCase()}`,
+        });
+      }
+    } else if (mode === 'tower' && towerSnap && (towerSnap.won || towerSnap.over) && !scoreSubmittedRef.current) {
+      scoreSubmittedRef.current = true;
+      if (towerSnap.best > 0) {
+        onScoreSubmit?.({
+          category: 'tower',
+          score: Number(towerSnap.best.toFixed(1)),
+          detail: `${towerSnap.won ? 'Beacon reached' : 'Collapsed'} · target ${towerSnap.target.toFixed(1)} m`,
+        });
+      }
+    }
+  }, [mode, blastSnap, towerSnap, onScoreSubmit]);
+
+  useEffect(() => {
+    scoreSubmittedRef.current = false;
+  }, [mode, arenaShape, nonce]);
 
   const isGameEnded =
     (mode === 'blast' && !!blastSnap && (blastSnap.won || blastSnap.over)) ||
