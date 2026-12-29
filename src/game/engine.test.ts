@@ -199,19 +199,19 @@ describe('campaign stages (2026-12-28 merge)', () => {
 });
 
 describe('Blast cube dimensions by orientation (Chip, 2026-12-28)', () => {
-  it('portrait is 8x8x8 with 64-cell planes', () => {
+  it('portrait is 8x8x24 with 64-cell planes', () => {
     expect(blastCubeDimensions(false)).toEqual({
       width: 8,
       depth: 8,
-      layers: 8,
+      layers: 24,
       planeCells: 64,
     });
   });
-  it('landscape is 12x8x8 with 96-cell planes', () => {
+  it('landscape is 12x8x24 with 96-cell planes', () => {
     expect(blastCubeDimensions(true)).toEqual({
       width: 12,
       depth: 8,
-      layers: 8,
+      layers: 24,
       planeCells: 96,
     });
   });

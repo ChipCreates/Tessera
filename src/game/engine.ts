@@ -81,7 +81,7 @@ export interface CampaignStage {
 /**
  * Coherent Tessera Campaign progression:
  * - Stages 1–3: Falling-block foundation (Tetrominoes -> faster -> Pentomino blend)
- * - Stage 4: Dimension Shift into 3D Blast (Cube: 8×8×8 portrait, 12×8×8 landscape)
+ * - Stage 4: Dimension Shift into 3D Blast (Cube: 8×8×24 portrait, 12×8×24 landscape)
  * - Stage 5: First 3D Tower (build to 4.2m and hold stability for 2s)
  * - Stage 6+: Rotating 3D arenas (Cylinder Ring -> Stepped Pyramid -> Cube) alternating with Tower 3D
  */
@@ -172,8 +172,8 @@ export function getCampaignStage(stage: number): CampaignStage {
       title: isIntro ? 'Dimension Shift: Blast 3D' : `Volume Blast ${blastIndex + 1}`,
       subtitle: '3D Blast · Cube Volume',
       briefing: isIntro
-        ? 'Step out of the flat well into the Blast cube — 8×8×8 in portrait, 12×8×8 in landscape. Drop polyominoes with gravity and fill an entire horizontal plane (64 or 96 cells) to blast it clear.'
-        : `Pack the cube volume tightly (8×8×8 portrait, 12×8×8 landscape) and clear ${goalPlanes} complete horizontal ${goalPlanes === 1 ? 'plane' : 'planes'}. Every layer above drops into place after a blast.`,
+        ? 'Step out of the flat well into the Blast cube — 8×8×24 in portrait, 12×8×24 in landscape. Drop polyominoes with gravity and fill an entire horizontal plane (64 or 96 cells) to blast it clear.'
+        : `Pack the cube volume tightly (8×8×24 portrait, 12×8×24 landscape) and clear ${goalPlanes} complete horizontal ${goalPlanes === 1 ? 'plane' : 'planes'}. Every layer above drops into place after a blast.`,
       tip: 'Press R to spin flat, T to tip upright, and drag to orbit the camera.',
       goalValue: goalPlanes,
       goalUnit: goalPlanes === 1 ? 'plane' : 'planes',

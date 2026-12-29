@@ -21,12 +21,14 @@ import { actionForKey, getLiveBindings } from '../../game/bindings';
 
 /**
  * BLAST 3D — Cube arena dimensions are orientation-aware (Chip,
- * 2026-12-28, superseding the locked 2026-12-22 8×8×6 volume):
- * portrait 8×8×8 (64-cell planes), landscape 12×8×8 (96-cell planes).
+ * 2026-12-28, superseding the locked 2026-12-22 8×8×6 volume; height
+ * then tripled 8→24 layers — "awfull short… Towering — triple it"):
+ * portrait 8×8×24 (64-cell planes), landscape 12×8×24 (96-cell planes).
  * See blastCubeDimensions() in ../host. Rotating mid-game re-centers the
  * settled grid into the new width (outer columns drop when shrinking
  * 12→8; a plane completed by the shrink blasts like any other).
- * Pyramid arena stays an 8×8 stepped ziggurat (4 tapering tiers).
+ * Pyramid arena is an 8×8 stepped ziggurat: 4 tapering tiers, each
+ * 3 layers tall (12 layers total, height tripled with the cube).
  */
 
 type Cell = [number, number, number];
@@ -148,7 +150,7 @@ export class BlastScene implements GeoScene {
     this.arenaShape = arenaShape;
     this.isLandscape = isLandscape;
     const cube = blastCubeDimensions(isLandscape);
-    this.maxLayers = arenaShape === 'pyramid' ? 4 : cube.layers;
+    this.maxLayers = arenaShape === 'pyramid' ? 12 : cube.layers;
     this.W = arenaShape === 'pyramid' ? 8 : cube.width;
     this.D = arenaShape === 'pyramid' ? 8 : cube.depth;
     this.hover = { x: Math.floor(this.W / 2) - 1, z: Math.floor(this.D / 2) - 1 };
@@ -158,15 +160,15 @@ export class BlastScene implements GeoScene {
 
     this.rig = new CameraRig(w / h);
     if (arenaShape === 'pyramid') {
-      this.rig.setDefaults(0.55, 0.72, 16.5, 2.0);
+      this.rig.setDefaults(0.55, 0.62, 27, 4.6);
     } else if (isLandscape) {
-      this.rig.setDefaults(0.46, 0.72, 19.8, 2.3);
+      this.rig.setDefaults(0.46, 0.48, 47, 10);
     } else {
-      this.rig.setDefaults(0.5, 0.74, 17.2, 2.3);
+      this.rig.setDefaults(0.5, 0.5, 43, 10);
     }
 
     this.scene.background = new THREE.Color(0x070b14);
-    this.scene.fog = new THREE.Fog(0x070b14, 34, 72);
+    this.scene.fog = new THREE.Fog(0x070b14, 58, 130);
 
     this.pipeline = createRenderPipeline(container, this.scene, this.rig.camera, {
       bloomStrength: 0.42,
@@ -178,18 +180,18 @@ export class BlastScene implements GeoScene {
     // Balanced warm key + cool harbor fill + subtle accents
     this.scene.add(new THREE.HemisphereLight(0x94b8e6, 0x162032, 0.95));
     const sun = new THREE.DirectionalLight(0xfff1dc, 2.0);
-    sun.position.set(-12, 18, 10);
+    sun.position.set(-16, 36, 14);
     sun.castShadow = !this.pipeline.isSoftwareGl;
     sun.shadow.mapSize.set(1024, 1024);
     sun.shadow.bias = -0.0005;
     sun.shadow.normalBias = 0.02;
-    Object.assign(sun.shadow.camera, { left: -12, right: 12, top: 10, bottom: -10 });
+    Object.assign(sun.shadow.camera, { left: -14, right: 14, top: 26, bottom: -8 });
     this.scene.add(sun);
 
-    const rimWarm = new THREE.PointLight(0xffb464, 36, 36, 1.8);
-    rimWarm.position.set(10, 9, 8);
-    const rimCool = new THREE.PointLight(0x38bdf8, 32, 36, 1.8);
-    rimCool.position.set(-10, 7, -8);
+    const rimWarm = new THREE.PointLight(0xffb464, 60, 60, 1.8);
+    rimWarm.position.set(12, 20, 10);
+    const rimCool = new THREE.PointLight(0x38bdf8, 54, 60, 1.8);
+    rimCool.position.set(-12, 16, -10);
     this.scene.add(rimWarm, rimCool);
 
     this.buildVolumeFrame();
@@ -235,7 +237,7 @@ export class BlastScene implements GeoScene {
    * re-center the settled grid into the new width, rebuild the volume
    * frame, then re-run plane-clear and game-over checks at the new size
    * so neither can be stale across orientations. All loops are bounded
-   * by maxLayers × W × D (≤ 8×12×8).
+   * by maxLayers × W × D (≤ 24×12×8).
    */
   public setOrientation(isLandscape: boolean): void {
     if (this.arenaShape !== 'cube' || isLandscape === this.isLandscape) return;
@@ -298,13 +300,13 @@ export class BlastScene implements GeoScene {
       return y >= 0 && y < this.maxLayers && x >= 0 && x < this.W && z >= 0 && z < this.D;
     }
     if (y < 0 || y >= this.maxLayers) return false;
-    const inset = y;
+    const inset = Math.floor(y / 3); // 4 tiers, each 3 layers tall
     return x >= inset && x < this.W - inset && z >= inset && z < this.D - inset;
   }
 
   private layerCapacity(y: number): number {
     if (this.arenaShape !== 'pyramid') return this.W * this.D;
-    const side = Math.max(0, this.W - y * 2);
+    const side = Math.max(0, this.W - Math.floor(y / 3) * 2);
     return side * side;
   }
 
@@ -361,20 +363,23 @@ export class BlastScene implements GeoScene {
     this.frameGroup.add(new THREE.LineSegments(majorGeo, new THREE.LineBasicMaterial({ color: 0x38bdf8 })));
 
     if (this.arenaShape === 'pyramid') {
-      // Stepped ziggurat terrace frames & 4 cardinal stairways
+      // Stepped ziggurat terrace frames & 4 cardinal stairways.
+      // 4 tiers × 3 layers: a terrace ring at each tier base and top.
       const tierColors = [0x38bdf8, 0x38bdf8, 0x818cf8, 0xf59e0b];
-      for (let t = 0; t < this.maxLayers; t++) {
+      for (let t = 0; t < 4; t++) {
         const side = this.W - t * 2;
-        const edges = new THREE.EdgesGeometry(new THREE.BoxGeometry(side + 0.08, 0.04, side + 0.08));
+        const edges = new THREE.EdgesGeometry(
+          new THREE.BoxGeometry(side + 0.08, 3, side + 0.08),
+        );
         const ring = new THREE.LineSegments(
           edges,
           new THREE.LineBasicMaterial({
             color: tierColors[t],
             transparent: true,
-            opacity: t === this.maxLayers - 1 ? 0.85 : 0.42 + t * 0.12,
+            opacity: t === 3 ? 0.85 : 0.42 + t * 0.12,
           }),
         );
-        ring.position.y = t + 0.04;
+        ring.position.y = t * 3 + 1.5;
         this.frameGroup.add(ring);
       }
 
@@ -386,9 +391,9 @@ export class BlastScene implements GeoScene {
       const stepGeo = new THREE.BoxGeometry(1.1, 0.42, 0.45);
       for (let dir = 0; dir < 4; dir++) {
         const stairGroup = new THREE.Group();
-        for (let s = 0; s < 6; s++) {
+        for (let s = 0; s < 18; s++) {
           const step = new THREE.Mesh(stepGeo, stairMat);
-          step.position.set(0, s * 0.5 + 0.2, this.W / 2 + 0.42 - s * 0.34);
+          step.position.set(0, s * 0.66 + 0.2, this.W / 2 + 0.42 - s * 0.17);
           stairGroup.add(step);
         }
         stairGroup.rotation.y = (dir * Math.PI) / 2;
@@ -410,14 +415,23 @@ export class BlastScene implements GeoScene {
         }
       }
 
-      // Top ceiling ring at y = maxLayers
-      const topEdges = new THREE.EdgesGeometry(new THREE.BoxGeometry(this.W + 0.12, 0.02, this.D + 0.12));
-      const topRing = new THREE.LineSegments(
-        topEdges,
-        new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.25 }),
-      );
-      topRing.position.y = this.maxLayers;
-      this.frameGroup.add(topRing);
+      // Height rings every 6 layers + top ceiling ring, so the
+      // 24-layer volume reads as towering, not empty air.
+      for (let ry = 6; ry <= this.maxLayers; ry += 6) {
+        const edges = new THREE.EdgesGeometry(
+          new THREE.BoxGeometry(this.W + 0.12, 0.02, this.D + 0.12),
+        );
+        const ring = new THREE.LineSegments(
+          edges,
+          new THREE.LineBasicMaterial({
+            color: 0x38bdf8,
+            transparent: true,
+            opacity: ry === this.maxLayers ? 0.4 : 0.16,
+          }),
+        );
+        ring.position.y = ry;
+        this.frameGroup.add(ring);
+      }
     }
 
     // Physics floor so blasted debris bounces cleanly (built once;
@@ -658,10 +672,10 @@ export class BlastScene implements GeoScene {
     if (preset === 'top') {
       this.rig.targetPitch = 1.34;
       this.rig.targetYaw = 0;
-      this.rig.targetDist = Math.max(15.5, this.W * 1.55);
+      this.rig.targetDist = Math.max(24, this.W * 2.2);
     } else if (preset === 'side') {
       this.rig.targetPitch = 0.25;
-      this.rig.targetDist = 15.8;
+      this.rig.targetDist = this.arenaShape === 'pyramid' ? 27 : 47;
     } else {
       this.rig.reset();
     }
@@ -1017,7 +1031,7 @@ export class BlastScene implements GeoScene {
       arenaShape: this.arenaShape,
       dimensionsLabel:
         this.arenaShape === 'pyramid'
-          ? '8×8 base · 4 tiers'
+          ? '8×8 base · 4 tiers × 3'
           : `${this.W}×${this.D}×${this.maxLayers}`, 
       score: this.score,
       planes: this.planes,

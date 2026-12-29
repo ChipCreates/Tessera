@@ -7,6 +7,6 @@ and scoring on top of the shared foundation in `src/geo/systems/` and
 not get their own physics or rendering.
 
 Blast cube dimensions are orientation-aware (Chip, 2026-12-28):
-portrait 8×8×8, landscape 12×8×8 — see `blastCubeDimensions()` in
+portrait 8×8×24, landscape 12×8×24 — see `blastCubeDimensions()` in
 `../host.ts`. Campaign (in `src/components/CampaignView.tsx`) is the
 falling→3D on-ramp; the old Geo falling-levels mode does not return.

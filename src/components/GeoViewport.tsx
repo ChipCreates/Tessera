@@ -331,7 +331,7 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, arenaShape, goalPlanes, targetMeters, baseSize, nonce]);
 
-  // Blast cube is orientation-aware (8×8×8 portrait / 12×8×8 landscape):
+  // Blast cube is orientation-aware (8×8×24 portrait / 12×8×24 landscape):
   // rotating resizes the live arena in place instead of remounting it.
   useEffect(() => {
     if (sceneRef.current instanceof BlastScene) {
@@ -850,7 +850,10 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
                     {blastSnap.layerCounts.map((count, idx) => {
                       const cap = blastSnap.layerCapacities?.[idx] ?? 64;
                       const pct = Math.min(100, (count / Math.max(1, cap)) * 100);
-                      const label = blastSnap.layerLabels?.[idx] ?? `L${idx + 1}`;
+                      const rawLabel = blastSnap.layerLabels?.[idx] ?? `L${idx + 1}`;
+                      // 24 towering layers: label every 4th so the rail stays readable
+                      const label =
+                        blastSnap.layerCounts.length > 12 && idx % 4 !== 3 ? '' : rawLabel;
                       return (
                         <div key={idx} className="text-center">
                           <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden mb-0.5">

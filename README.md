@@ -40,6 +40,10 @@ decision log, and discussion records all live in `docs/`.
   (cube/cylinder/pyramid rotation, rising plane goals), Tower 12
   (rising targets, shrinking platforms), Geo Free Play + 8 sandbox
   challenges; unlocks persist.
+- **Towering arenas** (Chip, 2026-12-28 — "awfull short… triple it") —
+  arena height tripled: cube 8×8×24 portrait / 12×8×24 landscape,
+  cylinder 12 layers high, pyramid 4 tiers × 3 layers (12 total);
+  cameras/fog/zoom reframed for the tall volumes, plane goals unchanged.
 - **Arenas upfront** — Blast Levels 1–3 are open from the start (Cube,
   Cylinder with curved wedge pieces, Pyramid with multi-faceted pieces);
   the level bar labels every level with its shape icon/name and the
@@ -62,7 +66,7 @@ decision log, and discussion records all live in `docs/`.
   level 3 = 14 cols in landscape).
 - **Progression menu** — Classic · Campaign · **Blast** · **Tower** ·
   **Geo**, in that order (Chip, 2026-12-28). Blast (orientation-aware
-  cube: 8×8×8 portrait, 12×8×8 landscape; plus cylinder and pyramid
+  cube: 8×8×24 portrait, 12×8×24 landscape; plus cylinder and pyramid
   arenas) and Tower open their 3D scenes directly; Geo, last, is the
   free playground/sandbox. Lazy-loaded Three.js + Rapier.
 
@@ -129,7 +133,7 @@ Rust DB tests: `cd src-tauri && cargo test`.
 
 Packaging pass done 2026-12-27; Geo integrated the same day; Tessera_2
 (Gemini/AI Studio) merged 2026-12-28 — landscape width-filling board,
-Campaign, cylinder/pyramid Blast, orientation-aware 8×8×8 / 12×8×8 cube,
+Campaign, cylinder/pyramid Blast, orientation-aware 8×8×24 / 12×8×24 cube,
 self-hosted fonts, hierarchy reaffirmed (Classic/Campaign front, Geo
 behind its door). Engine tests passing; real-device rotation, the Tauri
 window, and Chip's playtest verdict are still open, as is archiving

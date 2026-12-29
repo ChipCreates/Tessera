@@ -27,7 +27,7 @@ export interface BlastTrayItem {
 
 export interface BlastSnapshot {
   arenaShape: BlastArenaShape;
-  /** Arena footprint/layers label, e.g. '12×8×8' (cube), for the HUD. */
+  /** Arena footprint/layers label, e.g. '12×8×24' (cube), for the HUD. */
   dimensionsLabel?: string;
   score: number;
   planes: number;
@@ -91,13 +91,14 @@ export interface BlastCubeDimensions {
 
 /**
  * Blast cube dimensions by orientation (Chip, 2026-12-28 — supersedes the
- * locked 2026-12-22 8×8×6 volume; layers 6→8 is his call):
- * portrait 8×8×8 (64-cell planes), landscape 12×8×8 (96-cell planes).
- * Pyramid (8×8 base, 4 tiers) and cylinder arenas are unchanged.
+ * locked 2026-12-22 8×8×6 volume; layers 6→8 was his call, then the
+ * arenas were "awfull short" so height tripled 8→24, "Towering"):
+ * portrait 8×8×24 (64-cell planes), landscape 12×8×24 (96-cell planes).
+ * Pyramid (8×8 base, 4 tiers × 3 layers) and cylinder (12 high) tripled too.
  */
 export function blastCubeDimensions(isLandscape: boolean): BlastCubeDimensions {
   const width = isLandscape ? 12 : 8;
   const depth = 8;
-  const layers = 8;
+  const layers = 24;
   return { width, depth, layers, planeCells: width * depth };
 }

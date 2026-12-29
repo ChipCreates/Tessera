@@ -21,7 +21,7 @@ import { actionForKey, getLiveBindings } from '../../game/bindings';
 
 const RINGS = 3;
 const SECTORS = 12;
-const H = 4;
+const H = 12; // height tripled 4→12 (Chip: "Towering — triple it")
 const SECTOR_ANGLE = (Math.PI * 2) / SECTORS;
 const LAYER_H = 0.96;
 
@@ -171,10 +171,10 @@ export class CylinderBlastScene implements GeoScene {
     const h = Math.max(container.clientHeight, 1);
 
     this.rig = new CameraRig(w / h);
-    this.rig.setDefaults(0.35, 0.78, 17.8, 1.4);
+    this.rig.setDefaults(0.35, 0.66, 28, 4.4);
 
     this.scene.background = new THREE.Color(0x070b14);
-    this.scene.fog = new THREE.Fog(0x070b14, 30, 68);
+    this.scene.fog = new THREE.Fog(0x070b14, 52, 120);
 
     this.pipeline = createRenderPipeline(container, this.scene, this.rig.camera, {
       bloomStrength: 0.44,
@@ -185,18 +185,18 @@ export class CylinderBlastScene implements GeoScene {
 
     this.scene.add(new THREE.HemisphereLight(0x94b8e6, 0x162032, 0.95));
     const sun = new THREE.DirectionalLight(0xfff1dc, 2.0);
-    sun.position.set(-10, 18, 9);
+    sun.position.set(-14, 32, 12);
     sun.castShadow = !this.pipeline.isSoftwareGl;
     sun.shadow.mapSize.set(1024, 1024);
     sun.shadow.bias = -0.0005;
     sun.shadow.normalBias = 0.02;
-    Object.assign(sun.shadow.camera, { left: -9, right: 9, top: 9, bottom: -9 });
+    Object.assign(sun.shadow.camera, { left: -10, right: 10, top: 16, bottom: -6 });
     this.scene.add(sun);
 
-    const rimWarm = new THREE.PointLight(0xffb464, 32, 32, 1.8);
-    rimWarm.position.set(9, 8, 7);
-    const rimCool = new THREE.PointLight(0x38bdf8, 30, 32, 1.8);
-    rimCool.position.set(-9, 7, -8);
+    const rimWarm = new THREE.PointLight(0xffb464, 54, 54, 1.8);
+    rimWarm.position.set(11, 17, 9);
+    const rimCool = new THREE.PointLight(0x38bdf8, 50, 54, 1.8);
+    rimCool.position.set(-11, 14, -9);
     this.scene.add(rimWarm, rimCool);
 
     this.wedgeGeos = RING_RADII.map(([rIn, rOut]) => createArcWedgeGeometry(rIn, rOut));
@@ -691,10 +691,10 @@ export class CylinderBlastScene implements GeoScene {
     if (preset === 'top') {
       this.rig.targetPitch = 1.36;
       this.rig.targetYaw = 0;
-      this.rig.targetDist = 18.2;
+      this.rig.targetDist = 27;
     } else if (preset === 'side') {
       this.rig.targetPitch = 0.24;
-      this.rig.targetDist = 16.5;
+      this.rig.targetDist = 28;
     } else {
       this.rig.reset();
     }
@@ -742,7 +742,7 @@ export class CylinderBlastScene implements GeoScene {
 
     this.callbacks.onSnapshot({
       arenaShape: 'cylinder',
-      dimensionsLabel: `${RINGS} rings × ${SECTORS} sectors`,
+      dimensionsLabel: `${RINGS} rings × ${SECTORS} sectors × ${H} high`,
       score: this.score,
       planes: this.ringsCleared,
       goalPlanes: this.goalRings,

@@ -31,7 +31,7 @@ export class CameraRig {
     // On portrait phones, horizontal FOV narrows sharply — pull back so the
     // full 8x8 board / tower fits between the top HUD and bottom dock.
     if (aspect < 0.95) {
-      return THREE.MathUtils.clamp(baseDist * (1.02 / Math.max(aspect, 0.46)), baseDist, 32);
+      return THREE.MathUtils.clamp(baseDist * (1.02 / Math.max(aspect, 0.46)), baseDist, 56);
     }
     return baseDist;
   }
@@ -97,11 +97,11 @@ export class CameraRig {
   }
 
   zoom(factor: number): void {
-    this.targetDist = THREE.MathUtils.clamp(this.targetDist * factor, 6.5, 42);
+    this.targetDist = THREE.MathUtils.clamp(this.targetDist * factor, 6.5, 68);
   }
 
   zoomImmediate(factor: number): void {
-    this.targetDist = THREE.MathUtils.clamp(this.targetDist * factor, 6.5, 42);
+    this.targetDist = THREE.MathUtils.clamp(this.targetDist * factor, 6.5, 68);
     this.dist = this.targetDist;
     this.apply();
   }
