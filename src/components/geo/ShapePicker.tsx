@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronDown, Plus, Sparkles, Gem, Layers } from 'lucide-react';
+import { Plus, Sparkles, Gem, Layers } from 'lucide-react';
 import type { BlockKind } from '../../geo/host';
 import { SANDBOX_SHAPES } from './TrayIcons';
 
@@ -70,33 +70,30 @@ export const ShapePicker: React.FC<ShapePickerProps> = ({
 
   return (
     <div ref={wrapRef} className="relative w-full">
-      <div className="flex items-center gap-1.5">
+      <div className="flex items-stretch gap-1.5">
         <button
           type="button"
           onClick={() => setOpen((v) => !v)}
           aria-expanded={open}
-          className={`flex-1 btn-primary rounded-lg flex items-center justify-between gap-1.5 font-bold whitespace-nowrap transition-colors ${
-            compact ? 'h-8 px-2.5 text-[11px]' : 'h-9 px-3 text-xs'
+          aria-label="Add Shape"
+          className={`flex-1 btn-primary rounded-xl flex flex-col items-center justify-center gap-0.5 font-bold whitespace-nowrap transition-colors ${
+            compact ? 'h-16 px-2' : 'h-20 px-2'
           }`}
         >
-          <span className="flex items-center gap-1.5">
-            <Plus className="w-3.5 h-3.5 shrink-0" />
-            <span>Spawn Shape</span>
-          </span>
-          <ChevronDown
-            className={`w-3.5 h-3.5 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`}
-          />
+          <Plus className={compact ? 'w-6 h-6 stroke-[2.5]' : 'w-8 h-8 stroke-[2.5]'} />
+          <span className="text-[11px] leading-tight tracking-tight">Add Shape</span>
         </button>
 
         <button
           type="button"
           onClick={onSpawnMixed}
-          className={`btn-tactile rounded-lg font-semibold text-sky-300 whitespace-nowrap shrink-0 ${
-            compact ? 'h-8 px-2 text-[10px]' : 'h-9 px-2.5 text-[11px]'
+          className={`btn-tactile rounded-xl font-semibold text-sky-300 flex flex-col items-center justify-center gap-0.5 whitespace-nowrap shrink-0 ${
+            compact ? 'h-16 px-2.5 text-[10px]' : 'h-20 px-3 text-[11px]'
           }`}
           title="Spawn 8 mixed shapes"
         >
-          +8 Mix
+          <Layers className="w-4 h-4 shrink-0" />
+          <span>+8 Mix</span>
         </button>
       </div>
 
