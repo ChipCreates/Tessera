@@ -21,6 +21,12 @@ import { addGround, addRectPlinth, plinthMaterial } from '../systems/plinth';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { SFX } from '../../game/sound';
 import { actionForKey, getLiveBindings } from '../../game/bindings';
+import {
+  collapseGridLayers,
+  countBuriedHoles,
+  findHighlightLayer,
+  lowestIncompleteLayer,
+} from './blastMath';
 
 /**
  * BLAST 3D — Cube arena dimensions are orientation-aware (Chip,
@@ -110,6 +116,21 @@ export class BlastScene implements GeoScene {
   private tray: TrayPiece[] = [];
   private selected = 0;
   private ghost = new THREE.Group();
+  private missingMarkers = new THREE.Group();
+  private missingMarkerGeo = new THREE.BoxGeometry(0.84, 0.08, 0.84);
+  private missingMarkerMat = new THREE.MeshBasicMaterial({
+    color: 0xfbbf24,
+    transparent: true,
+    opacity: 0.48,
+    depthWrite: false,
+  });
+  private xray = false;
+  private xrayMat = new THREE.MeshStandardMaterial({
+    color: 0x94a3b8,
+    transparent: true,
+    opacity: 0.22,
+    depthWrite: false,
+  });
   private hover: { x: number; z: number } | null = { x: 3, z: 3 };
   private debris: FallingDebris[] = [];
   private score = 0;
@@ -211,6 +232,7 @@ export class BlastScene implements GeoScene {
     }
 
     this.scene.add(this.ghost);
+    this.scene.add(this.missingMarkers);
     this.dealTray();
     this.updateGhost();
     this.emitSnapshot();
@@ -685,6 +707,50 @@ export class BlastScene implements GeoScene {
     this.dragMode = 'none';
   }
 
+  public toggleXray(): boolean {
+    this.xray = !this.xray;
+    this.applyXray();
+    this.emitSnapshot();
+    return this.xray;
+  }
+
+  private applyXray(): void {
+    const baseLayer = lowestIncompleteLayer(this.grid, (x, y, z) =>
+      this.isPyramidTierCell(x, y, z),
+    );
+    for (let y = 0; y < this.maxLayers; y++) {
+      const fade = this.xray && y > baseLayer;
+      for (let x = 0; x < this.W; x++) {
+        for (let z = 0; z < this.D; z++) {
+          const m = this.grid[y][x][z];
+          if (!m) continue;
+          if (!m.userData.baseMat) m.userData.baseMat = m.material;
+          m.material = fade ? this.xrayMat : (m.userData.baseMat as THREE.Material);
+        }
+      }
+    }
+  }
+
+  private updateMissingMarkers(counts: number[], capacities: number[]): void {
+    while (this.missingMarkers.children.length > 0) {
+      this.missingMarkers.remove(this.missingMarkers.children[0]);
+    }
+    const target = findHighlightLayer(counts, capacities);
+    if (!target || this.won || this.over) return;
+    const y = target.index;
+    for (let x = 0; x < this.W; x++) {
+      for (let z = 0; z < this.D; z++) {
+        if (!this.isPyramidTierCell(x, y, z)) continue;
+        if (this.grid[y][x][z] !== null) continue;
+        const marker = new THREE.Mesh(this.missingMarkerGeo, this.missingMarkerMat);
+        const pos = this.worldPos(x, y, z);
+        // Sit flush on the floor of the incomplete layer (no mid-air markers)
+        marker.position.set(pos.x, y + 0.06, pos.z);
+        this.missingMarkers.add(marker);
+      }
+    }
+  }
+
   public nudgeHover(dx: number, dz: number): void {
     const piece = this.tray[this.selected];
     const h = this.hover ?? { x: 3, z: 3 };
@@ -961,24 +1027,14 @@ export class BlastScene implements GeoScene {
       }
     }
 
-    // In Pyramid mode, clearing a tier leaves other tiers in place so geometry stays valid.
-    if (this.arenaShape === 'cube') {
-      const survivors: (THREE.Mesh | null)[][][] = [];
-      for (let y = 0; y < this.maxLayers; y++) {
-        if (!fullYs.includes(y)) survivors.push(this.grid[y]);
-      }
-      while (survivors.length < this.maxLayers) {
-        survivors.push(
-          Array.from({ length: this.W }, () => new Array<THREE.Mesh | null>(this.D).fill(null)),
-        );
-      }
-      this.grid = survivors;
-      for (let y = 0; y < this.maxLayers; y++) {
-        for (let x = 0; x < this.W; x++) {
-          for (let z = 0; z < this.D; z++) {
-            const m = this.grid[y][x][z];
-            if (m) m.userData.targetY = y + 0.5;
-          }
+    // Collapse full layers downward for both Cube and Pyramid arenas so
+    // upper Pyramid blocks drop cleanly onto the cleared layer below.
+    this.grid = collapseGridLayers(this.grid, fullYs);
+    for (let y = 0; y < this.maxLayers; y++) {
+      for (let x = 0; x < this.W; x++) {
+        for (let z = 0; z < this.D; z++) {
+          const m = this.grid[y][x][z];
+          if (m) m.userData.targetY = y + 0.5;
         }
       }
     }
@@ -1012,6 +1068,16 @@ export class BlastScene implements GeoScene {
       }
     }
 
+    this.updateMissingMarkers(layerCounts, layerCapacities);
+    this.applyXray();
+    const highlight = findHighlightLayer(layerCounts, layerCapacities);
+    const buriedHoles = countBuriedHoles(this.grid, (x, y, z) =>
+      this.isPyramidTierCell(x, y, z),
+    );
+    const nearCompleteLayer = highlight
+      ? `${layerLabels[highlight.index]} (${highlight.count}/${highlight.capacity})`
+      : undefined;
+
     this.callbacks.onSnapshot({
       arenaShape: this.arenaShape,
       dimensionsLabel:
@@ -1027,6 +1093,9 @@ export class BlastScene implements GeoScene {
       layerCounts,
       layerCapacities,
       layerLabels,
+      xray: this.xray,
+      buriedHoles,
+      nearCompleteLayer,
       tray: this.tray.map((p) => {
         const seen = new Set<string>();
         const footprint2d: Array<[number, number]> = [];
@@ -1290,6 +1359,9 @@ export class BlastScene implements GeoScene {
       this.tray.forEach((p, i) => {
         if (!p.used) p.group.rotation.y = Math.sin(t * 0.8 + i * 1.4) * 0.24;
       });
+      if (this.missingMarkers.children.length > 0) {
+        this.missingMarkerMat.opacity = 0.28 + 0.28 * (0.5 + 0.5 * Math.sin(t * 4.2));
+      }
 
       this.pipeline.render(this.scene, this.rig.camera);
       scheduleNextFrame(
@@ -1313,6 +1385,9 @@ export class BlastScene implements GeoScene {
     this.abort.abort();
     this.resizeObserver.disconnect();
     this.cubeGeo.dispose();
+    this.missingMarkerGeo.dispose();
+    this.missingMarkerMat.dispose();
+    this.xrayMat.dispose();
     this.pipeline.dispose();
     this.world.free();
   }

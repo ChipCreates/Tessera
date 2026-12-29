@@ -17,6 +17,8 @@ import {
   Box,
   Cylinder,
   Pyramid,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import { CompassRose, EnvironmentSpinBar } from './CameraHud';
 import { UnifiedControlDock } from './UnifiedControlDock';
@@ -435,7 +437,16 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
 
   const isGameEnded =
     (mode === 'blast' && !!blastSnap && (blastSnap.won || blastSnap.over)) ||
-    (mode === 'tower' && !!towerSnap && towerSnap.won);
+    (mode === 'tower' && !!towerSnap && (towerSnap.won || towerSnap.over));
+
+  const handleToggleXray = useCallback(() => {
+    if (
+      sceneRef.current instanceof BlastScene ||
+      sceneRef.current instanceof CylinderBlastScene
+    ) {
+      sceneRef.current.toggleXray();
+    }
+  }, []);
 
   const renderArenaSelector = (compact = false) => {
     if (mode !== 'blast' || !onArenaShapeChange) return null;
@@ -545,18 +556,24 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
         </div>
       )}
 
-      {mode === 'tower' && towerSnap && towerSnap.won && (
+      {mode === 'tower' && towerSnap && (towerSnap.won || towerSnap.over) && (
         <div className="absolute inset-0 z-20 flex items-center justify-center bg-[#070b14]/82 p-4">
           <div className="surface-dock rounded-2xl p-6 max-w-sm w-full text-center space-y-4">
             <div>
               <div className="text-xs font-medium text-amber-400 mb-1">
                 {stageLabel ?? 'Tower 3D'}
               </div>
-              <h2 className="font-display text-2xl font-bold text-emerald-300">
-                Beacon Reached
+              <h2
+                className={`font-display text-2xl font-bold ${
+                  towerSnap.won ? 'text-emerald-300' : 'text-rose-400'
+                }`}
+              >
+                {towerSnap.won ? 'Beacon Reached' : 'Tower Collapsed'}
               </h2>
               <p className="text-xs text-slate-400 mt-1">
-                Your structure held steady above {towerSnap.target.toFixed(1)} m for 2 seconds.
+                {towerSnap.won
+                  ? `Your structure held steady above ${towerSnap.target.toFixed(1)} m for 2 seconds.`
+                  : `${towerSnap.fallen}/${towerSnap.maxFallen} blocks fell off the plinth.`}
               </p>
             </div>
             <div className="surface-panel rounded-xl p-3 flex justify-around font-mono-num text-xs">
@@ -572,9 +589,15 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
                   {towerSnap.best.toFixed(1)} m
                 </div>
               </div>
+              <div>
+                <div className="text-slate-400">Fallen</div>
+                <div className={`text-base font-bold ${towerSnap.over ? 'text-rose-400' : 'text-slate-200'}`}>
+                  {towerSnap.fallen}/{towerSnap.maxFallen}
+                </div>
+              </div>
             </div>
             <div className="flex gap-2.5 justify-center">
-              {onNextStage && (
+              {towerSnap.won && onNextStage && (
                 <button
                   type="button"
                   onClick={onNextStage}
@@ -586,9 +609,9 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
               <button
                 type="button"
                 onClick={handleRestart}
-                className="btn-tactile flex-1 rounded-xl py-2.5 px-4 text-xs font-semibold text-white whitespace-nowrap"
+                className={`${towerSnap.over ? 'btn-primary' : 'btn-tactile text-white'} flex-1 rounded-xl py-2.5 px-4 text-xs font-bold whitespace-nowrap`}
               >
-                Build Again
+                {towerSnap.over ? 'Retry Tower' : 'Build Again'}
               </button>
             </div>
           </div>
@@ -634,7 +657,7 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
         </div>
       )}
 
-      {mode === 'tower' && !loading && !error && towerSnap && !towerSnap.won && (
+      {mode === 'tower' && !loading && !error && towerSnap && !towerSnap.won && !towerSnap.over && (
         <div className="pointer-events-none absolute left-1/2 -translate-x-1/2 top-12 portrait:top-[8.5rem] z-10 w-[min(520px,94%)]">
           <div className="surface-dock rounded-xl px-3 py-2 text-center space-y-0.5">
             <div className="text-xs font-semibold text-white">
@@ -666,8 +689,9 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
               <li><strong className="text-white">Hold it:</strong> keep the tower steady above the line for 2 seconds to win.</li>
               <li><strong className="text-white">Pick &amp; aim:</strong> choose from the tray of 3 (it refills forever), aim with arrows/WASD or the dock, rotate/tip, then drop.</li>
               <li><strong className="text-white">Materials matter:</strong> solid pieces first; as materials arrive (Wood, Stone, Rubber, Steel…), heavy pieces low for ballast, light pieces up high.</li>
+              <li><strong className="text-white">Stability limit:</strong> you can lose up to 5 blocks off the plinth before the tower collapses.</li>
             </ol>
-            <p className="text-xs text-slate-400">If it topples, just keep building — height is the score, and the peak is remembered.</p>
+            <p className="text-xs text-slate-400">Aim with the glowing reticle on the tower top; your peak height is remembered.</p>
             <button type="button" autoFocus onClick={dismissTowerIntro} className="btn-primary w-full rounded-xl py-2.5 px-4 text-sm font-bold">Start building</button>
           </div>
         </div>
@@ -737,6 +761,11 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
                       {blastSnap.dimensionsLabel}
                     </span>
                   )}
+                  {blastSnap.nearCompleteLayer && (
+                    <span className="font-mono-num text-amber-300 font-semibold whitespace-nowrap">
+                      Almost: {blastSnap.nearCompleteLayer}
+                    </span>
+                  )}
                   <span className="font-mono-num text-amber-300 font-bold whitespace-nowrap">
                     {blastSnap.score.toLocaleString()}
                   </span>
@@ -747,6 +776,14 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
                   <span className="text-slate-600">·</span>
                   <span className="font-mono-num text-emerald-300 font-semibold whitespace-nowrap">
                     {towerSnap.height.toFixed(1)}/{towerSnap.target.toFixed(1)}m
+                  </span>
+                  <span className="text-slate-600">·</span>
+                  <span
+                    className={`font-mono-num font-semibold whitespace-nowrap ${
+                      towerSnap.fallen >= towerSnap.maxFallen - 1 ? 'text-rose-400' : 'text-slate-300'
+                    }`}
+                  >
+                    Left {Math.max(0, towerSnap.maxFallen - towerSnap.fallen)}/{towerSnap.maxFallen}
                   </span>
                 </>
               )}
@@ -964,6 +1001,22 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
                     <span>Peak</span>
                     <span className="text-amber-300">{towerSnap.best.toFixed(1)} m</span>
                   </div>
+                  <div className="text-[10px] font-mono-num text-slate-400 flex justify-between items-center">
+                    <span>Blocks Left</span>
+                    <span className="flex items-center gap-0.5">
+                      {Array.from({ length: towerSnap.maxFallen }, (_, i) => {
+                        const intact = i < towerSnap.maxFallen - towerSnap.fallen;
+                        return (
+                          <span
+                            key={i}
+                            className={`w-2 h-2 rounded-full ${
+                              intact ? 'bg-emerald-400' : 'bg-slate-700'
+                            }`}
+                          />
+                        );
+                      })}
+                    </span>
+                  </div>
                 </div>
               )}
             </>
@@ -1101,6 +1154,24 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
                   <span>Reset</span>
                 </button>
               </div>
+            )}
+            {mode === 'blast' && blastSnap && (
+              <button
+                type="button"
+                onClick={handleToggleXray}
+                className={`w-full rounded-lg h-7 text-[10px] font-semibold border flex items-center justify-center gap-1.5 transition-colors ${
+                  blastSnap.xray
+                    ? 'bg-amber-400/20 border-amber-400 text-amber-200'
+                    : 'btn-tactile text-slate-200'
+                }`}
+                title="Fade upper blocks to inspect buried holes underneath"
+              >
+                {blastSnap.xray ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
+                <span>X-Ray{blastSnap.xray ? ' On' : ''}</span>
+                {(blastSnap.buriedHoles ?? 0) > 0 && (
+                  <span className="font-mono-num text-amber-300">({blastSnap.buriedHoles})</span>
+                )}
+              </button>
             )}
           </div>
 
@@ -1284,18 +1355,33 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
             )}
 
             {mode === 'tower' && towerSnap && (
-              <div className="surface-dock rounded-xl px-3 py-2 space-y-1.5">
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="font-mono-num font-bold text-white whitespace-nowrap">
-                    {stageLabel ? `${stageLabel} · ` : ''}
+              <div className="surface-dock rounded-xl px-2.5 py-2 space-y-1.5">
+                <div className="flex items-center justify-between gap-2 text-[11px] min-w-0">
+                  <span className="font-mono-num font-bold text-white whitespace-nowrap truncate">
+                    {stageLabel ? `${stageLabel.replace('Tower Level ', 'L')} · ` : ''}
                     {towerSnap.height.toFixed(1)}
-                    <span className="text-slate-400 font-normal"> / {towerSnap.target.toFixed(1)} m</span>
+                    <span className="text-slate-400 font-normal">/{towerSnap.target.toFixed(1)}m</span>
                   </span>
-                  <span className="font-mono-num font-semibold text-amber-300 shrink-0">
-                    {towerSnap.holdProgress > 0
-                      ? `Hold ${(towerSnap.holdProgress * 2).toFixed(1)}s`
-                      : `Peak ${towerSnap.best.toFixed(1)} m`}
-                  </span>
+                  <div className="flex items-center gap-1.5 shrink-0 whitespace-nowrap">
+                    <span className="flex items-center gap-0.5" title={`${Math.max(0, towerSnap.maxFallen - towerSnap.fallen)} of ${towerSnap.maxFallen} blocks remaining`}>
+                      {Array.from({ length: towerSnap.maxFallen }, (_, i) => {
+                        const intact = i < towerSnap.maxFallen - towerSnap.fallen;
+                        return (
+                          <span
+                            key={i}
+                            className={`w-1.5 h-1.5 rounded-full ${
+                              intact ? 'bg-emerald-400' : 'bg-slate-700'
+                            }`}
+                          />
+                        );
+                      })}
+                    </span>
+                    <span className="font-mono-num font-semibold text-amber-300 whitespace-nowrap">
+                      {towerSnap.holdProgress > 0
+                        ? `Hold ${(towerSnap.holdProgress * 2).toFixed(1)}s`
+                        : `Peak ${towerSnap.best.toFixed(1)}m`}
+                    </span>
+                  </div>
                 </div>
                 <div className="h-1 rounded-full bg-slate-800 overflow-hidden">
                   <div
@@ -1414,6 +1500,19 @@ export const GeoViewport: React.FC<GeoViewportProps> = ({
                       >
                         <LayoutGrid className="w-3.5 h-3.5" />
                         <span>Top</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleToggleXray}
+                        className={`h-[34px] px-2 rounded-lg border text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap transition-colors ${
+                          blastSnap.xray
+                            ? 'bg-amber-400/20 border-amber-400 text-amber-200'
+                            : 'surface-dock text-slate-200 hover:text-white'
+                        }`}
+                        title="Fade upper blocks to inspect buried holes"
+                        aria-label="Toggle X-Ray Peek"
+                      >
+                        {blastSnap.xray ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
                       </button>
                       <button
                         type="button"

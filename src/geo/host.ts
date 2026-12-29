@@ -47,6 +47,9 @@ export interface BlastSnapshot {
   selected: number;
   won: boolean;
   over: boolean;
+  xray?: boolean;
+  buriedHoles?: number;
+  nearCompleteLayer?: string;
 }
 
 export interface TowerTrayItem {
@@ -64,6 +67,9 @@ export interface TowerSnapshot {
   tray: TowerTrayItem[];
   selected: number;
   won: boolean;
+  fallen: number;
+  maxFallen: number;
+  over: boolean;
 }
 
 export interface PlaygroundSnapshot {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { blockTopY, isBlockSettled } from './towerMath';
+import { blockTopY, hasBlockFallen, isBlockSettled, MAX_FALLEN_BLOCKS } from './towerMath';
 
 const IDENTITY = { x: 0, y: 0, z: 0, w: 1 };
 const ROT_Z_90 = { x: 0, y: 0, z: Math.SQRT1_2, w: Math.SQRT1_2 };
@@ -45,5 +45,14 @@ describe('Tower isBlockSettled', () => {
     expect(isBlockSettled({ x: 0, y: -2.5, z: 0 }, { x: 0, y: 0, z: 0 }, 1.0)).toBe(false);
     expect(isBlockSettled({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1.5 }, 1.0)).toBe(false);
     expect(isBlockSettled({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 0 }, 0.05)).toBe(false);
+  });
+});
+
+describe('Tower hasBlockFallen', () => {
+  it('uses a 5-block collapse limit and flags blocks off the plinth', () => {
+    expect(MAX_FALLEN_BLOCKS).toBe(5);
+    expect(hasBlockFallen(0.5, 0, 0, 4.4)).toBe(false);
+    expect(hasBlockFallen(-1.3, 0, 0, 4.4)).toBe(true);
+    expect(hasBlockFallen(1.0, 9.5, 0, 4.4)).toBe(true);
   });
 });

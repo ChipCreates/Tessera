@@ -23,6 +23,22 @@ export const SETTLED_MAX_ANGVEL = 0.6;
 /** Min elapsed sim time (s) after drop before a block can count as settled
  *  (prevents freshly spawned blocks at v=0 in mid-air from spiking peak height). */
 export const SETTLED_MIN_AGE = 0.45;
+/** Number of blocks that may fall off the plinth before the tower collapses. */
+export const MAX_FALLEN_BLOCKS = 5;
+/** Y coordinate below which a block is considered fallen off the plinth. */
+export const FALLEN_Y_THRESHOLD = -1.2;
+
+/** True when a block has fallen off the plinth into the loss zone. */
+export function hasBlockFallen(
+  posY: number,
+  posX: number,
+  posZ: number,
+  baseHalf: number,
+): boolean {
+  if (posY < FALLEN_Y_THRESHOLD) return true;
+  const farMargin = baseHalf + 4.5;
+  return Math.abs(posX) > farMargin || Math.abs(posZ) > farMargin;
+}
 
 /**
  * Compute the exact world-space top Y of a rotated block using the Y row of

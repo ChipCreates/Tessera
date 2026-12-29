@@ -10,7 +10,12 @@ import {
   type RenderPipeline,
 } from '../core/sceneSetup';
 import { Blocks, createBlockPreviewGeometry } from '../systems/blocks';
-import { blockTopY, isBlockSettled } from './towerMath';
+import {
+  blockTopY,
+  hasBlockFallen,
+  isBlockSettled,
+  MAX_FALLEN_BLOCKS,
+} from './towerMath';
 import { MATERIAL_META } from '../systems/textures';
 import { SFX } from '../../game/sound';
 import { actionForKey, getLiveBindings } from '../../game/bindings';
@@ -60,12 +65,16 @@ export class TowerScene implements GeoScene {
   private hover = new THREE.Vector3(0, 0, 0);
   private ghost: THREE.Mesh;
   private dropGuide: THREE.Line;
+  private dropReticle: THREE.Mesh;
+  private downRaycaster = new THREE.Raycaster();
   private heightLine: THREE.Line;
   private targetLine: THREE.Line;
   private target: number;
   private best = 0;
   private holdTime = 0;
   private won = false;
+  private fallenCount = 0;
+  private over = false;
   private baseHalf: number;
   private clock = new THREE.Clock();
   private interactionMode: InteractionMode = 'orbit';
@@ -207,6 +216,22 @@ export class TowerScene implements GeoScene {
     );
     this.scene.add(this.dropGuide);
 
+    // Surface-projected reticle ring that hugs the top block directly beneath the ghost
+    const reticleGeo = new THREE.RingGeometry(0.32, 0.48, 32);
+    reticleGeo.rotateX(-Math.PI / 2);
+    this.dropReticle = new THREE.Mesh(
+      reticleGeo,
+      new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.72,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+    this.dropReticle.position.set(0, 0.03, 0);
+    this.scene.add(this.dropReticle);
+
     this.dealTray();
     this.syncGhostShape();
     this.emitSnapshot(0, true);
@@ -282,7 +307,7 @@ export class TowerScene implements GeoScene {
   }
 
   public selectTray(index: number): void {
-    if (this.won || index < 0 || index >= this.tray.length) return;
+    if (this.won || this.over || index < 0 || index >= this.tray.length) return;
     this.selected = index;
     SFX.uiClick();
     this.syncGhostShape();
@@ -290,7 +315,7 @@ export class TowerScene implements GeoScene {
   }
 
   public dropPiece(): void {
-    if (this.won) return;
+    if (this.won || this.over) return;
     const piece = this.tray[this.selected];
     if (!piece) return;
     const { settledHeight, spawnTopHeight } = this.towerMetrics();
@@ -316,7 +341,7 @@ export class TowerScene implements GeoScene {
   }
 
   public rotateYaw(dir: 1 | -1 = 1): void {
-    if (this.won) return;
+    if (this.won || this.over) return;
     const q = new THREE.Quaternion().setFromAxisAngle(
       new THREE.Vector3(0, 1, 0),
       (Math.PI / 2) * dir,
@@ -327,7 +352,7 @@ export class TowerScene implements GeoScene {
   }
 
   public tipPitch(dir: 1 | -1 = 1): void {
-    if (this.won) return;
+    if (this.won || this.over) return;
 
     const forward = new THREE.Vector3();
     this.rig.camera.getWorldDirection(forward);
@@ -462,6 +487,9 @@ export class TowerScene implements GeoScene {
       })),
       selected: this.selected,
       won: this.won,
+      fallen: this.fallenCount,
+      maxFallen: MAX_FALLEN_BLOCKS,
+      over: this.over,
     });
   }
 
@@ -674,6 +702,33 @@ export class TowerScene implements GeoScene {
       this.world.step();
       this.blocks.sync();
 
+      // Despawn blocks that fall off the plinth and enforce the 5-fallen-block limit
+      let fellThisFrame = false;
+      for (let i = this.blocks.list.length - 1; i >= 0; i--) {
+        const b = this.blocks.list[i];
+        const p = b.body.translation();
+        if (hasBlockFallen(p.y, p.x, p.z, this.baseHalf)) {
+          this.scene.remove(b.mesh);
+          b.mesh.geometry.dispose();
+          if (b.mesh.userData.ownsMaterial) {
+            (b.mesh.material as THREE.Material).dispose();
+          }
+          this.world.removeRigidBody(b.body);
+          this.blocks.list.splice(i, 1);
+          if (!this.won && !this.over) {
+            this.fallenCount += 1;
+            fellThisFrame = true;
+            if (this.fallenCount >= MAX_FALLEN_BLOCKS) {
+              this.over = true;
+              this.holdTime = 0;
+              SFX.gameover();
+            } else {
+              SFX.lock();
+            }
+          }
+        }
+      }
+
       const { settledHeight: height, spawnTopHeight } = this.towerMetrics();
       if (height > this.best + 0.05) {
         this.best = height;
@@ -682,12 +737,33 @@ export class TowerScene implements GeoScene {
 
       this.heightLine.position.y = height;
       const ghostY = Math.max(spawnTopHeight, 0.8) + 2.1;
-      this.ghost.visible = !this.won;
-      this.dropGuide.visible = !this.won;
+      const showAim = !this.won && !this.over;
+      this.ghost.visible = showAim;
+      this.dropGuide.visible = showAim;
+      this.dropReticle.visible = showAim;
       this.ghost.position.set(this.hover.x, ghostY, this.hover.z);
 
+      // Surface-projected reticle: raycast straight down to top block or plinth
+      let reticleY = 0;
+      if (this.blocks.list.length > 0) {
+        this.downRaycaster.set(
+          new THREE.Vector3(this.hover.x, ghostY, this.hover.z),
+          new THREE.Vector3(0, -1, 0),
+        );
+        const hits = this.downRaycaster.intersectObjects(
+          this.blocks.list.map((b) => b.mesh),
+          false,
+        );
+        if (hits.length > 0 && hits[0].point.y > 0) {
+          reticleY = hits[0].point.y;
+        }
+      }
+      this.dropReticle.position.set(this.hover.x, reticleY + 0.025, this.hover.z);
+      const pulse = 1 + 0.08 * Math.sin(this.simTime * 5);
+      this.dropReticle.scale.set(pulse, 1, pulse);
+
       const posAttr = this.dropGuide.geometry.getAttribute('position') as THREE.BufferAttribute;
-      posAttr.setXYZ(0, this.hover.x, 0.02, this.hover.z);
+      posAttr.setXYZ(0, this.hover.x, reticleY + 0.025, this.hover.z);
       posAttr.setXYZ(1, this.hover.x, ghostY, this.hover.z);
       posAttr.needsUpdate = true;
 
@@ -695,7 +771,7 @@ export class TowerScene implements GeoScene {
       const desiredTargetY = Math.max(2.0, Math.min(height * 0.65 + 1.0, this.target + 1.5));
       this.rig.target.y = THREE.MathUtils.damp(this.rig.target.y, desiredTargetY, 4, dt);
 
-      if (!this.won && height >= this.target) {
+      if (!this.won && !this.over && height >= this.target) {
         this.holdTime += dt;
         if (this.holdTime >= 2.0) {
           this.won = true;
@@ -703,11 +779,11 @@ export class TowerScene implements GeoScene {
           this.callbacks.onWin?.(height);
           this.emitSnapshot(height, true);
         }
-      } else if (!this.won) {
+      } else if (!this.won && !this.over) {
         this.holdTime = Math.max(0, this.holdTime - dt * 1.5);
       }
 
-      this.emitSnapshot(height);
+      this.emitSnapshot(height, fellThisFrame);
       this.pipeline.render(this.scene, this.rig.camera);
       scheduleNextFrame(
         this.pipeline.renderer,
@@ -734,6 +810,8 @@ export class TowerScene implements GeoScene {
     (this.ghost.material as THREE.Material).dispose();
     this.dropGuide.geometry.dispose();
     (this.dropGuide.material as THREE.Material).dispose();
+    this.dropReticle.geometry.dispose();
+    (this.dropReticle.material as THREE.Material).dispose();
     this.pipeline.dispose();
     this.world.free();
   }

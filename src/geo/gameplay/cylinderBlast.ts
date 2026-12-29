@@ -14,6 +14,7 @@ import { MATERIAL_PHYSICS } from '../systems/blocks';
 import { addGround, addRoundPlinth, plinthMaterial } from '../systems/plinth';
 import { SFX } from '../../game/sound';
 import { actionForKey, getLiveBindings } from '../../game/bindings';
+import { countBuriedHoles, findHighlightLayer, lowestIncompleteLayer } from './blastMath';
 
 /**
  * CYLINDER BLAST 3D — Concentric radial ring arena with curved beveled
@@ -139,6 +140,20 @@ export class CylinderBlastScene implements GeoScene {
   private tray: TrayPiece[] = [];
   private selected = 0;
   private ghost = new THREE.Group();
+  private missingMarkers = new THREE.Group();
+  private missingMarkerMat = new THREE.MeshBasicMaterial({
+    color: 0xfbbf24,
+    transparent: true,
+    opacity: 0.48,
+    depthWrite: false,
+  });
+  private xray = false;
+  private xrayMat = new THREE.MeshStandardMaterial({
+    color: 0x94a3b8,
+    transparent: true,
+    opacity: 0.22,
+    depthWrite: false,
+  });
   private hover: { r: number; s: number } = { r: 1, s: 0 };
   private debris: FallingDebris[] = [];
   private score = 0;
@@ -215,6 +230,7 @@ export class CylinderBlastScene implements GeoScene {
     }
 
     this.scene.add(this.ghost);
+    this.scene.add(this.missingMarkers);
     this.dealTray();
     this.updateGhost();
     this.emitSnapshot();
@@ -716,6 +732,57 @@ export class CylinderBlastScene implements GeoScene {
     this.dragMode = 'none';
   }
 
+  public toggleXray(): boolean {
+    this.xray = !this.xray;
+    this.applyXray();
+    this.emitSnapshot();
+    return this.xray;
+  }
+
+  private applyXray(): void {
+    const baseLayer = lowestIncompleteLayer(this.grid);
+    for (let y = 0; y < H; y++) {
+      const fade = this.xray && y > baseLayer;
+      for (let r = 0; r < RINGS; r++) {
+        for (let s = 0; s < SECTORS; s++) {
+          const m = this.grid[y][r][s];
+          if (!m) continue;
+          if (!m.userData.baseMat) m.userData.baseMat = m.material;
+          m.material = fade ? this.xrayMat : (m.userData.baseMat as THREE.Material);
+        }
+      }
+    }
+  }
+
+  private updateMissingMarkers(): { nearCompleteLayer?: string } {
+    while (this.missingMarkers.children.length > 0) {
+      this.missingMarkers.remove(this.missingMarkers.children[0]);
+    }
+    if (this.won || this.over) return {};
+    const counts: number[] = [];
+    const caps: number[] = [];
+    const meta: Array<{ y: number; r: number }> = [];
+    for (let y = 0; y < H; y++) {
+      for (let r = 0; r < RINGS; r++) {
+        counts.push(this.grid[y][r].filter(Boolean).length);
+        caps.push(SECTORS);
+        meta.push({ y, r });
+      }
+    }
+    const target = findHighlightLayer(counts, caps);
+    if (!target) return {};
+    const { y, r } = meta[target.index];
+    for (let s = 0; s < SECTORS; s++) {
+      if (this.grid[y][r][s] !== null) continue;
+      const m = new THREE.Mesh(this.wedgeGeos[r], this.missingMarkerMat);
+      m.position.y = y * LAYER_H + 0.02;
+      m.scale.set(1, 0.12, 1);
+      m.rotation.y = -s * SECTOR_ANGLE;
+      this.missingMarkers.add(m);
+    }
+    return { nearCompleteLayer: `L${y + 1}·R${r + 1} (${target.count}/${SECTORS})` };
+  }
+
   private emitSnapshot(): void {
     const ringCounts: number[] = [];
     const ringLabels: string[] = [];
@@ -731,6 +798,10 @@ export class CylinderBlastScene implements GeoScene {
       if (bestForRing > bestRingCells) bestRingCells = bestForRing;
     }
 
+    const { nearCompleteLayer } = this.updateMissingMarkers();
+    this.applyXray();
+    const buriedHoles = countBuriedHoles(this.grid);
+
     this.callbacks.onSnapshot({
       arenaShape: 'cylinder',
       dimensionsLabel: `${RINGS} rings × ${SECTORS} sectors × ${H} high`,
@@ -743,6 +814,9 @@ export class CylinderBlastScene implements GeoScene {
       layerCounts: ringCounts,
       layerCapacities: new Array(RINGS).fill(SECTORS),
       layerLabels: ringLabels,
+      xray: this.xray,
+      buriedHoles,
+      nearCompleteLayer,
       tray: this.tray.map((p) => {
         const seen = new Set<string>();
         const polarCells: Array<[number, number]> = [];
@@ -976,6 +1050,11 @@ export class CylinderBlastScene implements GeoScene {
         });
       }
 
+      if (this.missingMarkers.children.length > 0) {
+        this.missingMarkerMat.opacity =
+          0.28 + 0.28 * (0.5 + 0.5 * Math.sin((performance.now() / 1000) * 4.2));
+      }
+
       this.pipeline.render(this.scene, this.rig.camera);
       scheduleNextFrame(
         this.pipeline.renderer,
@@ -998,6 +1077,8 @@ export class CylinderBlastScene implements GeoScene {
     this.abort.abort();
     this.resizeObserver.disconnect();
     this.wedgeGeos.forEach((g) => g.dispose());
+    this.missingMarkerMat.dispose();
+    this.xrayMat.dispose();
     this.pipeline.dispose();
     this.world.free();
   }
