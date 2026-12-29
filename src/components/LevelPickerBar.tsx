@@ -69,7 +69,7 @@ export const LevelPickerBar: React.FC<LevelPickerBarProps> = ({
   const displayTitle = endlessActive
     ? 'Endless Arcade'
     : freeLabel && currentId === 0
-      ? freeLabel
+      ? 'Challenges'
       : currentItem?.label ?? `${segmentLabel} ${currentId}`;
 
   return (
@@ -175,7 +175,7 @@ export const LevelPickerBar: React.FC<LevelPickerBarProps> = ({
         <div
           role="menu"
           aria-label={`${segmentLabel} selector`}
-          className="absolute top-[calc(100%+4px)] left-2 sm:left-4 z-50 w-[min(460px,calc(100vw-16px))] max-h-[65vh] overflow-y-auto rounded-xl border border-slate-700/90 bg-[#0d1424]/98 p-2.5 shadow-2xl shadow-black/75"
+          className="absolute top-[calc(100%+4px)] left-2 sm:left-4 z-50 w-[min(540px,calc(100vw-16px))] max-h-[65vh] overflow-y-auto rounded-xl border border-slate-700/90 bg-[#0d1424]/98 p-2.5 shadow-2xl shadow-black/75"
         >
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
             {items.map((item) => {
@@ -190,7 +190,7 @@ export const LevelPickerBar: React.FC<LevelPickerBarProps> = ({
                     setOpen(false);
                     onSelect(item.id);
                   }}
-                  className={`rounded-lg border px-2.5 py-2 text-left flex flex-col gap-0.5 transition-colors ${
+                  className={`rounded-lg border px-2 py-2 text-left flex flex-col gap-0.5 transition-colors ${
                     selected
                       ? 'bg-amber-400/20 border-amber-400/70 text-white'
                       : item.locked

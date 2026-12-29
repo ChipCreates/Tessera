@@ -61,14 +61,19 @@ export const KeyLegend: React.FC<KeyLegendProps> = ({ bindings, scope, compact }
               {SHORT_LABELS[a.id] ?? a.label}
             </span>
             <span className="flex items-center gap-0.5 shrink-0">
-              {keysFor(bindings, a.id).map((k) => (
-                <kbd
-                  key={k}
-                  className="inline-flex items-center justify-center min-w-[18px] px-1 py-0.5 rounded bg-slate-900/90 border border-slate-700/80 text-[9px] font-mono-num text-slate-100 leading-none whitespace-nowrap"
-                >
-                  {keyLabel(k)}
-                </kbd>
-              ))}
+              {keysFor(bindings, a.id).map((k) => {
+                const isArrow = k.startsWith('arrow');
+                return (
+                  <kbd
+                    key={k}
+                    className={`inline-flex items-center justify-center min-w-[18px] h-[16px] px-1 rounded bg-slate-900/90 border border-slate-700/80 text-slate-100 leading-none whitespace-nowrap ${
+                      isArrow ? 'font-sans text-[11px] font-bold' : 'font-mono-num text-[9px]'
+                    }`}
+                  >
+                    {keyLabel(k)}
+                  </kbd>
+                );
+              })}
             </span>
           </li>
         ))}
