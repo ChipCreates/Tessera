@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, Suspense, lazy } from 'react';
-import { Volume2, VolumeX, Trophy, Keyboard } from 'lucide-react';
+import { Volume2, VolumeX, Trophy, Settings, CircleHelp, Info } from 'lucide-react';
 import {
   ACHIEVEMENTS_DEF,
   DEFAULT_3D_RECORDS,
@@ -32,6 +32,7 @@ const GeoViewport = lazy(() =>
 );
 import { AwardsModal } from './components/AwardsModal';
 import { SettingsModal } from './components/SettingsModal';
+import { HelpModal, AboutModal } from './components/Panels';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { useViewportLayout } from './hooks/useViewportLayout';
 import type { BlastArenaShape } from './geo/host';
@@ -56,7 +57,7 @@ const NAV_ITEMS: Array<{ key: AppSection; label: string }> = [
 ];
 
 /** Visible build marker so a merged build is never mistaken for a stale one. */
-export const BUILD_MARKER = 'merged build 2026-12-28 · 9:16';
+export const BUILD_MARKER = 'merged build 2026-12-28 · panels';
 
 const SectionLoading: React.FC<{ label: string }> = ({ label }) => (
   <div className="w-full h-full flex items-center justify-center bg-[#070b14] text-slate-300">
@@ -133,6 +134,8 @@ export default function App() {
   const [toast, setToast] = useState<{ title: string; key: number } | null>(null);
   const [showAwards, setShowAwards] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [showHelp, setShowHelp] = useState(false);
+  const [showAbout, setShowAbout] = useState(false);
 
   const [musicOn, setMusicOn] = useState<boolean>(() => {
     const saved = storageGet<PersistedSettings>(STORAGE_KEY_SETTINGS, {});
@@ -177,6 +180,8 @@ export default function App() {
       else if (action === 'general.escape') {
         setShowSettings(false);
         setShowAwards(false);
+        setShowHelp(false);
+        setShowAbout(false);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -279,7 +284,7 @@ export default function App() {
 
       {/* Strict 3-Zone Top Navigation Bar */}
       <header
-        className={`shrink-0 px-2 sm:px-6 border-b border-slate-800/90 bg-[#0a0f1a] flex items-center justify-between gap-2.5 sm:gap-8 z-30 ${
+        className={`shrink-0 px-1.5 min-[420px]:px-2 sm:px-6 border-b border-slate-800/90 bg-[#0a0f1a] flex items-center justify-between gap-1.5 min-[420px]:gap-2.5 sm:gap-8 z-30 ${
           isCompactHeight ? 'h-10' : 'h-12 sm:h-14'
         }`}
       >
@@ -309,7 +314,7 @@ export default function App() {
         {/* Zone 2: Clean Single-Line Text Mode Navigation */}
         <nav
           aria-label="Game Modes"
-          className="flex items-center gap-2 min-[420px]:gap-3.5 sm:gap-7 overflow-x-auto h-full min-w-0"
+          className="flex items-center gap-1.5 min-[420px]:gap-3.5 sm:gap-7 overflow-x-auto h-full min-w-0"
         >
           {NAV_ITEMS.map((item) => {
             const active = section === item.key;
@@ -321,7 +326,7 @@ export default function App() {
                   SFX.uiClick();
                   setSection(item.key);
                 }}
-                className={`relative h-full flex items-center text-[10px] min-[420px]:text-xs sm:text-sm font-medium whitespace-nowrap shrink-0 transition-colors ${
+                className={`relative h-full flex items-center text-[9px] min-[420px]:text-xs sm:text-sm font-medium whitespace-nowrap shrink-0 transition-colors ${
                   active ? 'text-white' : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
@@ -335,11 +340,11 @@ export default function App() {
         </nav>
 
         {/* Zone 3: Primary Utilities */}
-        <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+        <div className="flex items-center gap-0.5 min-[420px]:gap-1 sm:gap-2 shrink-0">
           <button
             type="button"
             onClick={() => setMuted((m) => !m)}
-            className="btn-tactile w-7 h-7 sm:w-9 sm:h-9 rounded-lg flex items-center justify-center text-slate-300 hover:text-white"
+            className="btn-tactile w-6 h-6 min-[420px]:w-7 min-[420px]:h-7 sm:w-9 sm:h-9 rounded-lg flex items-center justify-center text-slate-300 hover:text-white"
             title={muted ? 'Unmute Audio' : 'Mute Audio'}
             aria-label={muted ? 'Unmute Audio' : 'Mute Audio'}
           >
@@ -351,11 +356,29 @@ export default function App() {
               SFX.uiClick();
               setShowSettings(true);
             }}
-            className="btn-tactile w-7 h-7 sm:w-9 sm:h-9 rounded-lg flex items-center justify-center text-slate-300 hover:text-white"
-            title="Settings — key bindings"
-            aria-label="Settings — key bindings"
+            className="btn-tactile w-6 h-6 min-[420px]:w-7 min-[420px]:h-7 sm:w-9 sm:h-9 rounded-lg flex items-center justify-center text-slate-300 hover:text-white"
+            title="Settings"
+            aria-label="Settings"
           >
-            <Keyboard className="w-4 h-4" />
+            <Settings className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => { SFX.uiClick(); setShowHelp(true); }}
+            className="btn-tactile w-6 h-6 min-[420px]:w-7 min-[420px]:h-7 sm:w-9 sm:h-9 rounded-lg flex items-center justify-center text-slate-300 hover:text-white"
+            title="Help — how to play"
+            aria-label="Help — how to play"
+          >
+            <CircleHelp className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => { SFX.uiClick(); setShowAbout(true); }}
+            className="btn-tactile w-6 h-6 min-[420px]:w-7 min-[420px]:h-7 sm:w-9 sm:h-9 rounded-lg flex items-center justify-center text-slate-300 hover:text-white"
+            title="About Tessera"
+            aria-label="About Tessera"
+          >
+            <Info className="w-4 h-4" />
           </button>
           <button
             type="button"
@@ -363,7 +386,7 @@ export default function App() {
               SFX.uiClick();
               setShowAwards(true);
             }}
-            className="btn-tactile h-7 sm:h-9 px-1.5 sm:px-3.5 rounded-lg text-xs font-semibold text-slate-100 flex items-center gap-1.5 sm:gap-2 whitespace-nowrap shrink-0"
+            className="btn-tactile h-6 min-[420px]:h-7 sm:h-9 px-1 min-[420px]:px-1.5 sm:px-3.5 rounded-lg text-xs font-semibold text-slate-100 flex items-center gap-1.5 sm:gap-2 whitespace-nowrap shrink-0"
           >
             <Trophy className="w-3.5 h-3.5 text-amber-400" />
             <span className="hidden sm:inline">Awards</span>
@@ -509,7 +532,14 @@ export default function App() {
         onMusicOnChange={setMusicOn}
         musicVolume={musicVolume}
         onMusicVolumeChange={setMusicVolume}
+        muted={muted}
+        onMutedChange={setMuted}
+        ghostMode={ghostMode}
+        onGhostModeChange={setGhostMode}
       />
+
+      <HelpModal open={showHelp} onClose={() => setShowHelp(false)} bindings={bindings} />
+      <AboutModal open={showAbout} onClose={() => setShowAbout(false)} buildMarker={BUILD_MARKER} />
 
       <AwardsModal
         open={showAwards}

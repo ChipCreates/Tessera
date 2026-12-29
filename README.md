@@ -23,8 +23,12 @@ decision log, and discussion records all live in `docs/`.
   460 ms lock delay, next queue showing all 3 upcoming pieces
 - Achievements and per-mode high scores, persisted in SQLite (see Storage)
 - Synthesized sound effects and original arcade chiptune music (no audio files; music on/off + volume in Settings, M mutes all)
-- Remappable key bindings (Settings, keyboard icon in header) with conflict
-  detection, persisted; on-screen key legend in landscape rails
+- **Panels** — header gear opens Settings (sound/mute, ghost piece,
+  music on/off + volume, remappable key bindings with conflict
+  detection, all persisted), ? opens Help (every segment, the widening
+  well, touch, and your current bindings), info icon opens About
+  (Grey Harbor laws, Geo note, credits, build marker). Esc closes.
+- On-screen key legend in landscape rails
 - Keyboard (arrows / WASD with DAS/ARR, Z / X / C / Space / P),
   swipe-tap-flick touch, on-screen controls
 - Settings (ghost / mute / touch pad) persisted; auto-pause when the

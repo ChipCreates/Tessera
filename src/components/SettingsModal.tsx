@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { X, Keyboard, RotateCcw, Music } from 'lucide-react';
+import { X, Settings, RotateCcw, Music, Volume2, Ghost } from 'lucide-react';
+import type { GhostMode } from './FallingBoard';
 import {
   BINDING_ACTIONS,
   applyRemap,
@@ -20,6 +21,10 @@ interface SettingsModalProps {
   onMusicOnChange: (on: boolean) => void;
   musicVolume: number;
   onMusicVolumeChange: (volume: number) => void;
+  muted: boolean;
+  onMutedChange: (muted: boolean) => void;
+  ghostMode: GhostMode;
+  onGhostModeChange: (mode: GhostMode) => void;
 }
 
 const GROUPS: Array<{ scope: BindingScope; title: string }> = [
@@ -37,6 +42,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onMusicOnChange,
   musicVolume,
   onMusicVolumeChange,
+  muted,
+  onMutedChange,
+  ghostMode,
+  onGhostModeChange,
 }) => {
   const [capturing, setCapturing] = useState<{ actionId: string; slot: number } | null>(null);
   const [warning, setWarning] = useState<string | null>(null);
@@ -84,19 +93,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         className="surface-dock rounded-2xl w-full max-w-2xl max-h-[88vh] flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
-        aria-label="Settings — key bindings"
+        aria-label="Settings" aria-modal="true"
       >
         <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
           <div>
             <h2 className="font-display text-lg font-bold text-white flex items-center gap-2">
-              <Keyboard className="w-5 h-5 text-sky-300" /> Settings
+              <Settings className="w-5 h-5 text-sky-300" /> Settings
             </h2>
             <div className="text-xs text-slate-400">
-              Remappable keys. Click a key, then press its replacement.
+              Sound, ghost piece, and remappable keys.
             </div>
           </div>
           <button
             type="button"
+            autoFocus
             onClick={onClose}
             className="btn-tactile w-8 h-8 rounded-lg flex items-center justify-center text-slate-300 hover:text-white"
             aria-label="Close settings"
@@ -106,6 +116,34 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         <div className="p-5 overflow-y-auto space-y-6">
+          <section className="space-y-2">
+            <h3 className="text-xs font-semibold text-slate-400 flex items-center gap-1.5">
+              <Volume2 className="w-3.5 h-3.5 text-sky-300" /> Sound effects
+            </h3>
+            <div className="surface-panel rounded-xl px-3.5 py-3 flex items-center gap-4">
+              <button type="button" onClick={() => onMutedChange(!muted)} aria-pressed={!muted}
+                className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors ${!muted ? 'bg-sky-400/20 border-sky-400/70 text-sky-200' : 'bg-slate-900/80 border-slate-700/80 text-slate-300'}`}>
+                {muted ? 'All sound muted' : 'Sound on'}
+              </button>
+              <span className="text-xs text-slate-400">Mutes effects and music together. The header speaker and the M key do the same.</span>
+            </div>
+          </section>
+
+          <section className="space-y-2">
+            <h3 className="text-xs font-semibold text-slate-400 flex items-center gap-1.5">
+              <Ghost className="w-3.5 h-3.5 text-sky-300" /> Ghost piece
+            </h3>
+            <div className="surface-panel rounded-xl px-3.5 py-3 flex items-center gap-2">
+              {(['outline', 'solid', 'off'] as GhostMode[]).map((m) => (
+                <button key={m} type="button" onClick={() => onGhostModeChange(m)} aria-pressed={ghostMode === m}
+                  className={`px-3 py-1.5 rounded-lg border text-xs font-semibold capitalize transition-colors ${ghostMode === m ? 'bg-sky-400/20 border-sky-400/70 text-sky-200' : 'bg-slate-900/80 border-slate-700/80 text-slate-300'}`}>
+                  {m}
+                </button>
+              ))}
+              <span className="text-xs text-slate-400 ml-2">Shows where the falling piece will land.</span>
+            </div>
+          </section>
+
           <section className="space-y-2">
             <h3 className="text-xs font-semibold text-slate-400 flex items-center gap-1.5">
               <Music className="w-3.5 h-3.5 text-sky-300" /> Music — arcade chiptune
@@ -142,6 +180,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
           </section>
 
+          <h3 className="text-xs font-semibold text-slate-400">Key bindings — click a key, then press its replacement</h3>
           {warning && (
             <div className="rounded-lg border border-amber-400/50 bg-amber-400/10 px-3 py-2 text-xs text-amber-200">
               {warning}
