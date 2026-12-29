@@ -230,7 +230,7 @@ export class TowerScene implements GeoScene {
     );
     this.targetLine.position.y = this.target;
     this.targetTag = createTagSprite(`${this.target.toFixed(1)} m`, '#f59e0b', '#fcd34d');
-    this.targetTag.position.set(beaconHalf, this.target + 0.36, beaconHalf);
+    this.targetTag.position.set(0, this.target + 0.36, beaconHalf);
     this.scene.add(this.targetLine, this.targetTag);
 
     // Contextual PB ring — hidden until Endless mode or within 1.0 m of beating your record
@@ -243,7 +243,7 @@ export class TowerScene implements GeoScene {
       this.pbLine.position.y = pbHeight;
       this.pbLine.visible = false;
       this.pbTag = createTagSprite(`PB ${pbHeight.toFixed(1)} m`, '#fde047', '#fef08a');
-      this.pbTag.position.set(-pbHalf, pbHeight + 0.36, pbHalf);
+      this.pbTag.position.set(0, pbHeight + 0.36, pbHalf);
       this.pbTag.visible = false;
       this.scene.add(this.pbLine, this.pbTag);
     }
@@ -335,8 +335,14 @@ export class TowerScene implements GeoScene {
   }
 
   private dealTray(): void {
-    this.tray = Array.from({ length: 3 }, (_, i) => ({
-      shape: SHAPES[Math.floor(Math.random() * SHAPES.length)],
+    // Shuffle without replacement so every tray always offers 3 distinct shapes
+    const pool = [...SHAPES];
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
+    this.tray = pool.slice(0, 3).map((shape, i) => ({
+      shape,
       // Newly introduced material is guaranteed in the first tray.
       material: (i === 0 && this.featuredMaterial)
         ? this.featuredMaterial
