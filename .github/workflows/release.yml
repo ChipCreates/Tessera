@@ -11,13 +11,14 @@ on:
         required: true
         default: 'v0.1.0'
       targets:
-        description: 'Which targets to build (all or android)'
+        description: 'Which targets to build (all, android, or macos-arm64)'
         required: false
         default: 'all'
         type: choice
         options:
           - all
           - android
+          - macos-arm64
 
 permissions:
   contents: write
@@ -44,7 +45,7 @@ jobs:
   desktop:
     name: Desktop (${{ matrix.platform }})
     needs: create-release
-    if: github.event_name != 'workflow_dispatch' || inputs.targets != 'android'
+    if: github.event_name != 'workflow_dispatch' || inputs.targets == 'all'
     strategy:
       fail-fast: false
       matrix:
@@ -105,7 +106,7 @@ jobs:
   web-pwa:
     name: Web / PWA Bundle
     needs: create-release
-    if: github.event_name != 'workflow_dispatch' || inputs.targets != 'android'
+    if: github.event_name != 'workflow_dispatch' || inputs.targets == 'all'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -131,6 +132,7 @@ jobs:
   android:
     name: Android APK (aarch64)
     needs: create-release
+    if: github.event_name != 'workflow_dispatch' || inputs.targets == 'all' || inputs.targets == 'android'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -181,3 +183,33 @@ jobs:
         run: |
           cp src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk "tessera-${TAG}-android-arm64.apk"
           gh release upload "${TAG}" "tessera-${TAG}-android-arm64.apk" --repo "${GITHUB_REPOSITORY}" --clobber
+
+  macos-arm64:
+    name: Desktop (macOS arm64)
+    needs: create-release
+    if: github.event_name == 'workflow_dispatch' && inputs.targets == 'macos-arm64'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      - name: Build and upload macOS arm64 Tauri bundle
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ inputs.tag }}
+          releaseName: 'Tessera ${{ inputs.tag }}'
+          releaseBody: 'See the assets below for Linux, Windows, macOS, Android, and Web/PWA builds.'
+          releaseDraft: false
+          prerelease: false
+          args: '--target aarch64-apple-darwin'
