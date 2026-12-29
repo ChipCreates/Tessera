@@ -71,9 +71,11 @@ export class TowerScene implements GeoScene {
   private downRaycaster = new THREE.Raycaster();
   private plinthGroup: THREE.Group;
   private floorGuide: THREE.LineSegments;
-  private heightLine: THREE.Line;
   private targetLine: THREE.Line;
+  private targetTag: THREE.Sprite;
   private pbLine: THREE.Line | null = null;
+  private pbTag: THREE.Sprite | null = null;
+  private pbHeight = 0;
   private target: number;
   private best = 0;
   private holdTime = 0;
@@ -185,7 +187,8 @@ export class TowerScene implements GeoScene {
 
     this.blocks = new Blocks(this.scene, world, this.materialPool);
 
-    // Height & Target marker rings (square outline around base footprint)
+    this.pbHeight = pbHeight;
+    // Goal Beacon ring (only permanent ring in play) + crisp corner height tag
     const ringGeo = (half: number) =>
       new THREE.BufferGeometry().setFromPoints([
         new THREE.Vector3(-half, 0, -half),
@@ -195,25 +198,54 @@ export class TowerScene implements GeoScene {
         new THREE.Vector3(-half, 0, -half),
       ]);
 
-    this.heightLine = new THREE.Line(
-      ringGeo(this.baseHalf + 0.35),
-      new THREE.LineBasicMaterial({ color: 0x34d399, transparent: true, opacity: 0.85 }),
-    );
+    const createTagSprite = (label: string, borderHex: string, textHex: string): THREE.Sprite => {
+      const c = document.createElement('canvas');
+      c.width = 192;
+      c.height = 64;
+      const ctx = c.getContext('2d')!;
+      ctx.fillStyle = 'rgba(11, 16, 28, 0.9)';
+      ctx.strokeStyle = borderHex;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.roundRect(6, 8, 180, 48, 14);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = textHex;
+      ctx.font = 'bold 28px "JetBrains Mono", ui-monospace, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, 96, 33);
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false });
+      const sprite = new THREE.Sprite(mat);
+      sprite.scale.set(1.65, 0.55, 1);
+      return sprite;
+    };
+
+    const beaconHalf = this.baseHalf + 0.5;
     this.targetLine = new THREE.Line(
-      ringGeo(this.baseHalf + 0.55),
+      ringGeo(beaconHalf),
       new THREE.LineBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.95 }),
     );
     this.targetLine.position.y = this.target;
-    this.scene.add(this.heightLine, this.targetLine);
+    this.targetTag = createTagSprite(`${this.target.toFixed(1)} m`, '#f59e0b', '#fcd34d');
+    this.targetTag.position.set(beaconHalf, this.target + 0.36, beaconHalf);
+    this.scene.add(this.targetLine, this.targetTag);
 
-    // Subtle golden Personal Best ring so players chase their own previous peak
+    // Contextual PB ring — hidden until Endless mode or within 1.0 m of beating your record
     if (pbHeight > 0.5) {
+      const pbHalf = this.baseHalf + 0.65;
       this.pbLine = new THREE.Line(
-        ringGeo(this.baseHalf + 0.72),
-        new THREE.LineBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.42 }),
+        ringGeo(pbHalf),
+        new THREE.LineBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.55 }),
       );
       this.pbLine.position.y = pbHeight;
-      this.scene.add(this.pbLine);
+      this.pbLine.visible = false;
+      this.pbTag = createTagSprite(`PB ${pbHeight.toFixed(1)} m`, '#fde047', '#fef08a');
+      this.pbTag.position.set(-pbHalf, pbHeight + 0.36, pbHalf);
+      this.pbTag.visible = false;
+      this.scene.add(this.pbLine, this.pbTag);
     }
 
     // Ghost preview mesh (updates geometry when selected piece changes)
@@ -834,7 +866,30 @@ export class TowerScene implements GeoScene {
         this.callbacks.onBestHeight?.(height);
       }
 
-      this.heightLine.position.y = height;
+      // Goal Beacon turns emerald & pulses during the 2s stability hold; hides in Endless mode
+      const showBeacon = !this.endless;
+      this.targetLine.visible = showBeacon;
+      this.targetTag.visible = showBeacon;
+      if (showBeacon) {
+        const beaconMat = this.targetLine.material as THREE.LineBasicMaterial;
+        if (this.holdTime > 0 && !this.won) {
+          beaconMat.color.setHex(0x34d399);
+          beaconMat.opacity = 0.7 + 0.3 * Math.sin(this.simTime * 10);
+        } else {
+          beaconMat.color.setHex(0xf59e0b);
+          beaconMat.opacity = 0.92;
+        }
+      }
+
+      // Show PB ring only when chasing it in Endless mode or within 1.0 m of beating it
+      if (this.pbLine && this.pbTag) {
+        const showPb =
+          this.pbHeight > 0.5 &&
+          (this.endless || (height >= this.pbHeight - 1.0 && Math.abs(this.pbHeight - this.target) > 0.25));
+        this.pbLine.visible = showPb;
+        this.pbTag.visible = showPb;
+      }
+
       // Surface-projected reticle: raycast straight down to top block or plinth
       const reticleY = this.surfaceYAt(
         this.hover.x,
@@ -913,13 +968,19 @@ export class TowerScene implements GeoScene {
     });
     this.floorGuide.geometry.dispose();
     (this.floorGuide.material as THREE.Material).dispose();
-    this.heightLine.geometry.dispose();
-    (this.heightLine.material as THREE.Material).dispose();
     this.targetLine.geometry.dispose();
     (this.targetLine.material as THREE.Material).dispose();
+    const targetTagMat = this.targetTag.material as THREE.SpriteMaterial;
+    targetTagMat.map?.dispose();
+    targetTagMat.dispose();
     if (this.pbLine) {
       this.pbLine.geometry.dispose();
       (this.pbLine.material as THREE.Material).dispose();
+    }
+    if (this.pbTag) {
+      const pbTagMat = this.pbTag.material as THREE.SpriteMaterial;
+      pbTagMat.map?.dispose();
+      pbTagMat.dispose();
     }
     this.ghost.geometry.dispose();
     (this.ghost.material as THREE.Material).dispose();
